@@ -757,7 +757,8 @@ export default function App() {
   return (
     <div className="min-h-screen px-3 py-4 pb-10 sm:px-4 sm:py-7">
       <main className="mx-auto w-full max-w-[780px]">
-        <header className="print-header-card relative mb-5 overflow-hidden rounded-[20px] bg-gradient-to-br from-[#081f4f] via-[#2b2278] to-[#651c98] text-center text-white shadow-[0_14px_34px_rgba(20,20,82,0.28)]">
+        {!showAdmin && (
+          <header className="print-header-card relative mb-5 overflow-hidden rounded-[20px] bg-gradient-to-br from-[#081f4f] via-[#2b2278] to-[#651c98] text-center text-white shadow-[0_14px_34px_rgba(20,20,82,0.28)]">
           {/* रेफ़रेंस के अनुसार सॉफ्ट ग्रेडिएंट ग्लो और चमकदार कर्व्ड रिंग्स */}
           <svg
             className="no-print pointer-events-none absolute inset-0 h-full w-full"
@@ -865,7 +866,8 @@ export default function App() {
               </p>
             </div>
           </div>
-        </header>
+          </header>
+        )}
 
         {/* मुख्य स्क्रीन स्विच: 5-टैप एडमिन पैनल, स्लिप, बंद कार्ड, या रजिस्ट्रेशन फ़ॉर्म */}
         {showAdmin ? (

@@ -75,7 +75,6 @@ export function AdminPortal({ activeEvent, onBack, onSettingsSaved }: AdminPorta
 
   return (
     <AdminDashboard
-      userEmail={authUser.email || 'Admin'}
       activeEvent={activeEvent}
       onBack={onBack}
       onSettingsSaved={onSettingsSaved}
@@ -84,7 +83,6 @@ export function AdminPortal({ activeEvent, onBack, onSettingsSaved }: AdminPorta
 }
 
 interface AdminDashboardProps {
-  userEmail: string;
   activeEvent: ActiveEventState;
   onBack: () => void;
   onSettingsSaved: (nextEvent: ActiveEventState) => void;
@@ -100,7 +98,6 @@ const ADMIN_TABS: Array<{ id: AdminTab; label: string; Icon: typeof LayoutDashbo
 ];
 
 function AdminDashboard({
-  userEmail,
   activeEvent,
   onBack,
   onSettingsSaved,
@@ -424,54 +421,38 @@ function AdminDashboard({
 
   return (
     <div className="space-y-5 pb-24" data-testid="admin-dashboard">
-      {/* Top Action Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#dfd6ec] bg-white px-4 py-3.5 shadow-[0_4px_18px_rgba(36,7,91,0.06)] sm:px-5">
-        <div>
-          <h2 className="font-display m-0 text-[19px] font-bold text-[#1a1236] sm:text-[21px]">
-            Admin Dashboard
-          </h2>
-          <p className="m-0 mt-0.5 text-[13px] text-[#54466c]">{userEmail}</p>
-        </div>
-        <div className="flex w-full flex-nowrap items-center gap-1.5 sm:w-auto sm:gap-2">
-          <button
-            type="button"
-            onClick={handleCopyLink}
-            className="inline-flex min-h-[34px] flex-1 cursor-pointer items-center justify-center gap-1 whitespace-nowrap rounded-lg border border-[#cfc4e2] bg-[#f8f5fe] px-2 py-1.5 text-[12px] font-semibold text-[#3b0f8c] transition hover:bg-[#efe7ff] sm:min-h-[38px] sm:flex-initial sm:gap-1.5 sm:px-3 sm:text-[13px]"
-          >
-            {linkCopied ? (
-              <Check className="h-3.5 w-3.5 shrink-0 text-[#15803d] sm:h-4 sm:w-4" aria-hidden="true" />
-            ) : (
-              <Copy className="h-3.5 w-3.5 shrink-0 sm:h-4 sm:w-4" aria-hidden="true" />
-            )}
-            <span>{linkCopied ? 'Copied!' : 'Copy Link'}</span>
-          </button>
-          <button
-            type="button"
-            onClick={onBack}
-            className="inline-flex min-h-[34px] flex-1 cursor-pointer items-center justify-center gap-1 whitespace-nowrap rounded-lg border border-[#cfc4e2] bg-white px-2 py-1.5 text-[12px] font-semibold text-[#1a1236] transition hover:bg-[#f8f5fe] sm:min-h-[38px] sm:flex-initial sm:gap-1.5 sm:px-3 sm:text-[13px]"
-          >
-            <ArrowLeft className="h-3.5 w-3.5 shrink-0 sm:h-4 sm:w-4" aria-hidden="true" />
-            <span>View Form</span>
-          </button>
-          <button
-            type="button"
-            onClick={handleLogout}
-            className="inline-flex min-h-[34px] flex-1 cursor-pointer items-center justify-center gap-1 whitespace-nowrap rounded-lg border border-[#c4121a]/30 bg-[#fef2f2] px-2 py-1.5 text-[12px] font-semibold text-[#991b1b] transition hover:bg-[#fee2e2] sm:min-h-[38px] sm:flex-initial sm:gap-1.5 sm:px-3 sm:text-[13px]"
-          >
-            <LogOut className="h-3.5 w-3.5 shrink-0 sm:h-4 sm:w-4" aria-hidden="true" />
-            <span>Logout</span>
-          </button>
-        </div>
-      </div>
-
-      {copyError && (
-        <div
-          role="alert"
-          className="rounded-lg border border-[#c4121a]/30 bg-[#fef2f2] px-4 py-2.5 text-[13.5px] font-medium text-[#991b1b]"
+      {/* Compact Top Gradient Title Bar */}
+      <div className="relative overflow-hidden rounded-[16px] bg-gradient-to-br from-[#081f4f] via-[#2b2278] to-[#651c98] px-4 py-3 text-center text-white shadow-[0_10px_26px_rgba(20,20,82,0.24)] sm:px-6 sm:py-3.5">
+        <svg
+          className="no-print pointer-events-none absolute inset-0 h-full w-full"
+          viewBox="0 0 780 96"
+          preserveAspectRatio="xMidYMid slice"
+          aria-hidden="true"
         >
-          {copyError}
-        </div>
-      )}
+          <defs>
+            <radialGradient id="adm-hdr-glow-tl" cx="8%" cy="14%" r="58%">
+              <stop offset="0%" stopColor="#071d56" stopOpacity="0.96" />
+              <stop offset="100%" stopColor="#071d56" stopOpacity="0" />
+            </radialGradient>
+            <radialGradient id="adm-hdr-glow-r" cx="92%" cy="38%" r="56%">
+              <stop offset="0%" stopColor="#9d34db" stopOpacity="0.68" />
+              <stop offset="100%" stopColor="#9d34db" stopOpacity="0" />
+            </radialGradient>
+            <radialGradient id="adm-hdr-arc-right" cx="22%" cy="44%" r="70%">
+              <stop offset="0%" stopColor="#f5c2ff" stopOpacity="0.24" />
+              <stop offset="48%" stopColor="#a855f7" stopOpacity="0.09" />
+              <stop offset="100%" stopColor="#4c1d95" stopOpacity="0" />
+            </radialGradient>
+          </defs>
+          <rect width="780" height="96" fill="url(#adm-hdr-glow-tl)" />
+          <rect width="780" height="96" fill="url(#adm-hdr-glow-r)" />
+          <circle cx="718" cy="20" r="118" fill="url(#adm-hdr-arc-right)" />
+        </svg>
+
+        <h2 className="font-display relative z-10 m-0 text-[19px] font-bold tracking-[-0.015em] text-white drop-shadow-[0_1px_6px_rgba(8,10,40,0.3)] sm:text-[21px]">
+          Admin Dashboard
+        </h2>
+      </div>
 
       {/* Tab 1: Overview */}
       {activeTab === 'overview' && (
@@ -637,6 +618,49 @@ function AdminDashboard({
               </div>
             </dl>
           </section>
+
+          {copyError && (
+            <div
+              role="alert"
+              className="rounded-lg border border-[#c4121a]/30 bg-[#fef2f2] px-4 py-2.5 text-[13.5px] font-medium text-[#991b1b]"
+            >
+              {copyError}
+            </div>
+          )}
+
+          {/* Quick Actions (moved to bottom of Overview tab) */}
+          <div className="rounded-xl border border-[#dfd6ec] bg-white p-3 shadow-[0_4px_18px_rgba(36,7,91,0.05)] sm:p-3.5">
+            <div className="flex w-full flex-nowrap items-center gap-1.5 sm:gap-2.5">
+              <button
+                type="button"
+                onClick={handleCopyLink}
+                className="inline-flex min-h-[38px] flex-1 cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-[#cfc4e2] bg-[#f8f5fe] px-2.5 py-2 text-[12.5px] font-semibold text-[#3b0f8c] transition hover:bg-[#efe7ff] sm:text-[13.5px]"
+              >
+                {linkCopied ? (
+                  <Check className="h-3.5 w-3.5 shrink-0 text-[#15803d] sm:h-4 sm:w-4" aria-hidden="true" />
+                ) : (
+                  <Copy className="h-3.5 w-3.5 shrink-0 sm:h-4 sm:w-4" aria-hidden="true" />
+                )}
+                <span>{linkCopied ? 'Copied!' : 'Copy Link'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={onBack}
+                className="inline-flex min-h-[38px] flex-1 cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-[#cfc4e2] bg-white px-2.5 py-2 text-[12.5px] font-semibold text-[#1a1236] transition hover:bg-[#f8f5fe] sm:text-[13.5px]"
+              >
+                <ArrowLeft className="h-3.5 w-3.5 shrink-0 sm:h-4 sm:w-4" aria-hidden="true" />
+                <span>View Form</span>
+              </button>
+              <button
+                type="button"
+                onClick={handleLogout}
+                className="inline-flex min-h-[38px] flex-1 cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-[#c4121a]/30 bg-[#fef2f2] px-2.5 py-2 text-[12.5px] font-semibold text-[#991b1b] transition hover:bg-[#fee2e2] sm:text-[13.5px]"
+              >
+                <LogOut className="h-3.5 w-3.5 shrink-0 sm:h-4 sm:w-4" aria-hidden="true" />
+                <span>Logout</span>
+              </button>
+            </div>
+          </div>
         </div>
       )}
 
