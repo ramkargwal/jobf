@@ -1,5 +1,6 @@
-import { RefreshCw } from 'lucide-react';
+import { RefreshCw, RotateCcw } from 'lucide-react';
 import { useEffect, useMemo, useRef } from 'react';
+import { hasMeaningfulDraftContent } from '../utils/formDraft';
 import {
   ADDRESS_MAX_LENGTH,
   CATEGORY_OPTIONS,
@@ -48,6 +49,7 @@ interface RegistrationFormProps {
   captchaError?: string;
   onCaptchaInputChange?: (value: string) => void;
   onCaptchaRefresh?: () => void;
+  onClearForm?: () => void;
   onSubmit: (firstErrorFocus: (field: FormFieldKey) => void) => void;
 }
 
@@ -78,6 +80,7 @@ export function RegistrationForm({
   onStreamChange,
   onExperienceStatusChange,
   onWebsiteChange,
+  onClearForm,
   onSubmit,
 }: RegistrationFormProps) {
   const formRef = useRef<HTMLFormElement>(null);
@@ -127,6 +130,8 @@ export function RegistrationForm({
   const todayISO = useMemo(() => getTodayISODate(), []);
   const minDobISO = useMemo(() => getMinDobISODate(todayISO), [todayISO]);
 
+  const hasFormData = useMemo(() => hasMeaningfulDraftContent(formData), [formData]);
+
   const inputBorderClass = (field: FormFieldKey) =>
     errors[field] ? 'border-[#b91c1c] bg-[#fef2f2]' : 'border-[#cec3e0]';
 
@@ -161,12 +166,23 @@ export function RegistrationForm({
         aria-labelledby="sec-personal"
         className="rounded-xl border border-[#dfd6ec] bg-white p-4 shadow-[0_4px_18px_rgba(36,7,91,0.06)] sm:p-6"
       >
-        <h2
-          id="sec-personal"
-          className="mb-4 border-b-2 border-[#ebe4f7] pb-2.5 text-lg font-bold text-[#3b0f8c]"
-        >
-          Personal Information
-        </h2>
+        <div className="mb-4 flex items-center justify-between gap-3 border-b-2 border-[#ebe4f7] pb-2.5">
+          <h2 id="sec-personal" className="m-0 text-lg font-bold text-[#3b0f8c]">
+            Personal Information
+          </h2>
+          {hasFormData && onClearForm && (
+            <button
+              type="button"
+              onClick={onClearForm}
+              disabled={submitting}
+              aria-label="Clear form"
+              title="Clear form"
+              className="inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-full border border-[#dfd6ec] bg-[#faf8fd] text-[#6b5d82] transition hover:border-[#c4121a]/30 hover:bg-[#fef2f2] hover:text-[#b91c1c] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#3b0f8c]/40 active:scale-95 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              <RotateCcw className="h-4 w-4" aria-hidden="true" />
+            </button>
+          )}
+        </div>
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <div className="flex flex-col gap-1.5">
             <label htmlFor="candidateName" className="text-[15px] font-semibold text-[#1a1236]">

@@ -940,6 +940,7 @@ export default function App() {
               setCaptchaInput('');
               setCaptchaError('');
             }}
+            onClearForm={handleNewForm}
             onSubmit={handleSubmit}
           />
         )}
