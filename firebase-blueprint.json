@@ -1,0 +1,431 @@
+{
+  "entities": {
+    "EventConfig": {
+      "title": "EventConfig",
+      "description": "Optional server-side open/close settings for a job fair event. When absent, registrations remain open per the GitHub eventConfig.ts setting.",
+      "type": "object",
+      "properties": {
+        "eventName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "Display name of the event."
+        },
+        "eventDate": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60,
+          "description": "Display date of the event."
+        },
+        "registrationOpen": {
+          "type": "boolean",
+          "description": "Whether registrations are currently accepted server-side."
+        },
+        "autoCloseAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Optional server-side auto-close timestamp (Firestore Timestamp or null)."
+        },
+        "regPrefix": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 6,
+          "pattern": "^[A-Z]{1,6}$",
+          "description": "Optional Registration ID prefix (e.g. R)."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when settings were last updated."
+        }
+      },
+      "required": ["eventName", "eventDate", "registrationOpen", "updatedAt"]
+    },
+    "ActiveEventSettings": {
+      "title": "ActiveEventSettings",
+      "description": "Single public read-only configuration document at /settings/activeEvent controlling the live registration form without GitHub edits.",
+      "type": "object",
+      "properties": {
+        "instituteName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "Name of the institute shown in the header."
+        },
+        "eventName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "Display name of the currently active job fair."
+        },
+        "eventDate": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60,
+          "description": "Display date of the currently active job fair."
+        },
+        "eventKey": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_-]+$",
+          "description": "Normalized Firestore event folder ID matching eventName and eventDate."
+        },
+        "regPrefix": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 6,
+          "pattern": "^[A-Z]{1,6}$",
+          "description": "Registration ID prefix (1..6 uppercase ASCII letters)."
+        },
+        "registrationOpen": {
+          "type": "boolean",
+          "description": "Whether registrations are currently open."
+        },
+        "autoCloseAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Optional auto-close cutoff timestamp (Firestore Timestamp or null)."
+        },
+        "closedMessage": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 300,
+          "description": "Message shown to candidates when registration is closed."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when active event settings were saved."
+        }
+      },
+      "required": [
+        "instituteName",
+        "eventName",
+        "eventDate",
+        "eventKey",
+        "regPrefix",
+        "registrationOpen",
+        "closedMessage",
+        "updatedAt"
+      ]
+    },
+    "RegistrationCounter": {
+      "title": "RegistrationCounter",
+      "description": "Non-PII atomic sequence counter tracking the latest Registration_ID number for an event.",
+      "type": "object",
+      "properties": {
+        "lastRegNo": {
+          "type": "integer",
+          "description": "Latest sequential registration number (>= 1)."
+        },
+        "lastRequestId": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 80,
+          "pattern": "^[A-Za-z0-9_-]+$",
+          "description": "Request ID of the atomic registration transaction that incremented this counter."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the last increment."
+        }
+      },
+      "required": ["lastRegNo", "lastRequestId", "updatedAt"]
+    },
+    "RegistrationReceipt": {
+      "title": "RegistrationReceipt",
+      "description": "Non-PII idempotency receipt keyed by requestId so retries safely return the original Registration ID without exposing personal data.",
+      "type": "object",
+      "properties": {
+        "requestId": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 80,
+          "pattern": "^[A-Za-z0-9_-]+$",
+          "description": "Client-generated UUID/request key for idempotent submission."
+        },
+        "eventKey": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_-]+$",
+          "description": "Normalized event document identifier."
+        },
+        "serialNo": {
+          "type": "integer",
+          "description": "Sequential registration number assigned atomically."
+        },
+        "registrationId": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 20,
+          "pattern": "^[A-Z]{1,6}[0-9]{4,}$",
+          "description": "Formatted registration ID (e.g. R0001)."
+        },
+        "submittedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the registration was recorded."
+        }
+      },
+      "required": ["requestId", "eventKey", "serialNo", "registrationId", "submittedAt"]
+    },
+    "Registration": {
+      "title": "Registration",
+      "description": "PII-protected candidate registration record stored in Firebase Firestore with eventKey and requestId.",
+      "type": "object",
+      "properties": {
+        "requestId": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 80,
+          "pattern": "^[A-Za-z0-9_-]+$",
+          "description": "Unique idempotency request ID matching the document ID."
+        },
+        "eventKey": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_-]+$",
+          "description": "Normalized event document identifier matching the parent event path."
+        },
+        "serialNo": {
+          "type": "integer",
+          "description": "Sequential serial number (>= 1)."
+        },
+        "registrationId": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 20,
+          "pattern": "^[A-Z]{1,6}[0-9]{4,}$",
+          "description": "Formatted Registration ID (e.g. R0001)."
+        },
+        "submittedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when submitted."
+        },
+        "candidateName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 60,
+          "pattern": "^[A-Za-z][A-Za-z. ]*$",
+          "description": "Candidate full name in Title Case."
+        },
+        "fatherName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 60,
+          "pattern": "^[A-Za-z][A-Za-z. ]*$",
+          "description": "Father's full name in Title Case."
+        },
+        "dob": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$",
+          "description": "Date of birth in ISO YYYY-MM-DD format (age 14-65)."
+        },
+        "gender": {
+          "type": "string",
+          "enum": ["Male", "Female"],
+          "description": "Candidate gender."
+        },
+        "category": {
+          "type": "string",
+          "enum": ["General", "OBC", "SC", "ST", "EWS"],
+          "description": "Candidate reservation category."
+        },
+        "mobile": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^[6-9][0-9]{9}$",
+          "description": "10-digit Indian mobile number."
+        },
+        "email": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 100,
+          "description": "Optional email ID (empty string or valid email)."
+        },
+        "address": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 300,
+          "description": "Candidate full residential address."
+        },
+        "state": {
+          "type": "string",
+          "enum": [
+            "Haryana",
+            "Rajasthan",
+            "Punjab",
+            "Uttar Pradesh",
+            "Himachal Pradesh",
+            "Uttarakhand",
+            "Other"
+          ],
+          "description": "Candidate state."
+        },
+        "district": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 40,
+          "enum": [
+            "",
+            "Ambala",
+            "Bhiwani",
+            "Charkhi Dadri",
+            "Faridabad",
+            "Fatehabad",
+            "Gurugram",
+            "Hansi",
+            "Hisar",
+            "Jhajjar",
+            "Jind",
+            "Kaithal",
+            "Karnal",
+            "Kurukshetra",
+            "Mahendragarh",
+            "Nuh",
+            "Palwal",
+            "Panchkula",
+            "Panipat",
+            "Rewari",
+            "Rohtak",
+            "Sirsa",
+            "Sonipat",
+            "Yamunanagar"
+          ],
+          "description": "Haryana district when state is Haryana, otherwise empty string."
+        },
+        "qualification": {
+          "type": "string",
+          "enum": ["10th", "12th", "ITI", "Diploma", "Graduation"],
+          "description": "Highest educational qualification."
+        },
+        "streamTrade": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 50,
+          "description": "Selected board, stream, trade, or degree matching qualification."
+        },
+        "otherDetails": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 100,
+          "description": "Custom details when streamTrade is Other, otherwise empty string."
+        },
+        "institutionName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 150,
+          "description": "School, institute, or resolved ITI name."
+        },
+        "passoutYear": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 4,
+          "pattern": "^[0-9]{4}$",
+          "description": "4-digit passout year (2000 to max(2027, currentYear + 1))."
+        },
+        "experienceStatus": {
+          "type": "string",
+          "enum": ["Fresher", "Experienced"],
+          "description": "Work experience status."
+        },
+        "experienceYears": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 30,
+          "enum": [
+            "",
+            "1 Year",
+            "2 Years",
+            "3 Years",
+            "4 Years",
+            "5 Years",
+            "6 Years",
+            "7 Years",
+            "8 Years",
+            "9 Years",
+            "10 Years",
+            "More than 10 Years"
+          ],
+          "description": "Years of experience when Experienced, otherwise empty string."
+        }
+      },
+      "required": [
+        "requestId",
+        "eventKey",
+        "serialNo",
+        "registrationId",
+        "submittedAt",
+        "candidateName",
+        "fatherName",
+        "dob",
+        "gender",
+        "category",
+        "mobile",
+        "email",
+        "address",
+        "state",
+        "district",
+        "qualification",
+        "streamTrade",
+        "otherDetails",
+        "institutionName",
+        "passoutYear",
+        "experienceStatus",
+        "experienceYears"
+      ]
+    },
+    "Admin": {
+      "title": "Admin",
+      "description": "Marker document granting administrative read access to candidate registrations and event controls.",
+      "type": "object",
+      "properties": {
+        "email": {
+          "type": "string",
+          "maxLength": 100,
+          "description": "Verified administrator email address."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when admin access was granted."
+        }
+      },
+      "required": ["email", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/events/{eventKey}": {
+      "schema": { "$ref": "#/entities/EventConfig" },
+      "description": "Optional server-side configuration document for an event (open/close status and autoCloseAt)."
+    },
+    "/events/{eventKey}/counters/{counterId}": {
+      "schema": { "$ref": "#/entities/RegistrationCounter" },
+      "description": "Atomic sequential registration counter document (counterId == 'main')."
+    },
+    "/events/{eventKey}/receipts/{requestId}": {
+      "schema": { "$ref": "#/entities/RegistrationReceipt" },
+      "description": "Non-PII idempotency receipts keyed by unguessable requestId."
+    },
+    "/events/{eventKey}/registrations/{requestId}": {
+      "schema": { "$ref": "#/entities/Registration" },
+      "description": "PII-protected append-only candidate registrations for the event."
+    },
+    "/settings/{settingId}": {
+      "schema": { "$ref": "#/entities/ActiveEventSettings" },
+      "description": "Global public-read active event configuration (settingId == 'activeEvent'); writable only by admins."
+    },
+    "/admins/{adminUid}": {
+      "schema": { "$ref": "#/entities/Admin" },
+      "description": "Trusted admin marker collection checked by security rules."
+    }
+  }
+}

@@ -1,0 +1,82 @@
+# =====================================================================
+# मुख्य Deploy वर्कफ़्लो:
+# main पर हर push पर Type-check, सभी Unit Tests और Vite Build चलाता है,
+# साइट GitHub Pages पर लाइव करता है, और REGISTRATION_OPEN के अनुसार
+# auto-close.yml को अपने-आप ON (true) या OFF (false) करता है।
+# =====================================================================
+name: Deploy to GitHub Pages
+
+on:
+  push:
+    branches: ['main']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+  actions: write
+
+concurrency:
+  group: 'pages'
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install dependencies
+        run: npm install --legacy-peer-deps
+
+      - name: Type-check
+        run: npm run lint
+
+      - name: Run unit tests
+        run: npx --no-install tsx --test src/utils/registrationLogic.test.ts src/utils/duplicateRegistration.test.ts src/utils/autoClose.test.ts src/utils/formDraft.test.ts src/utils/adminLogic.test.ts src/utils/clientGuards.test.ts src/services/firebaseRegistrationLogic.test.ts
+
+      - name: Build application
+        run: npm run build
+
+      - name: Setup Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: './dist'
+
+  deploy:
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    needs: build
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
+
+      - name: Sync one-shot auto-close workflow state
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if grep -Eq '^\s*const\s+REGISTRATION_OPEN\s*=\s*true\s*;' event/eventConfig.ts; then
+            echo "Registration is OPEN -> enabling auto-close.yml"
+            gh workflow enable auto-close.yml || true
+          else
+            echo "Registration is CLOSED -> disabling auto-close.yml"
+            gh workflow disable auto-close.yml || true
+          fi

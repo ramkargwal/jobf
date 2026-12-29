@@ -1,0 +1,393 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Pillar 4.1: Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ===================================================================
+    // Global Hardened Helper Primitives
+    // ===================================================================
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidRequestId(id) {
+      return id is string && id.size() >= 8 && id.size() <= 80 && id.matches('^[A-Za-z0-9_\\-]+$');
+    }
+
+    function isAdmin() {
+      return isSignedIn()
+        && exists(/databases/$(database)/documents/admins/$(request.auth.uid));
+    }
+
+    // ===================================================================
+    // Domain Validation Blueprints (Synced verbatim with firebase-blueprint.json
+    // and src/utils/registrationLogic.ts)
+    // ===================================================================
+    function isValidName(name) {
+      return name is string
+        && name.size() >= 2
+        && name.size() <= 60
+        && name == name.trim()
+        && name.matches('^[A-Za-z][A-Za-z. ]*$')
+        && !name.matches('.*\\.\\..*')
+        && !name.matches('.* \\..*')
+        && name.matches('.*[A-Za-z].*[A-Za-z].*')
+        && !name.matches('(?i).*(aaa|bbb|ccc|ddd|eee|fff|ggg|hhh|iii|jjj|kkk|lll|mmm|nnn|ooo|ppp|qqq|rrr|sss|ttt|uuu|vvv|www|xxx|yyy|zzz).*');
+    }
+
+    function isValidDob(dob) {
+      return dob is string
+        && dob.size() == 10
+        && dob.matches('^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$')
+        && int(dob[0:4]) >= request.time.year() - 66
+        && int(dob[0:4]) <= request.time.year() - 14;
+    }
+
+    function isValidMobile(mobile) {
+      return mobile is string
+        && mobile.size() == 10
+        && mobile.matches('^[6-9][0-9]{9}$')
+        && !(mobile in [
+          '6666666666',
+          '7777777777',
+          '8888888888',
+          '9999999999'
+        ]);
+    }
+
+    function isValidEmail(email) {
+      return email is string
+        && (
+          email == ''
+          || (
+            email.size() <= 100
+            && !email.matches('.*\\.\\..*')
+            && email.matches('^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}$')
+          )
+        );
+    }
+
+    function isValidHaryanaDistrict(district) {
+      return district in [
+        'Ambala', 'Bhiwani', 'Charkhi Dadri', 'Faridabad', 'Fatehabad',
+        'Gurugram', 'Hansi', 'Hisar', 'Jhajjar', 'Jind',
+        'Kaithal', 'Karnal', 'Kurukshetra', 'Mahendragarh', 'Nuh',
+        'Palwal', 'Panchkula', 'Panipat', 'Rewari', 'Rohtak',
+        'Sirsa', 'Sonipat', 'Yamunanagar'
+      ];
+    }
+
+    function isValidStreamForQualification(qualification, streamTrade) {
+      return (
+        qualification == '10th' && streamTrade in ['CBSE', 'HBSE', 'Other']
+      ) || (
+        qualification == '12th' && streamTrade in ['Arts', 'Commerce', 'Medical', 'Non-Medical', 'Other']
+      ) || (
+        qualification == 'ITI' && streamTrade in [
+          'Arch. Draughtsman', 'Attendant Operator', 'Basic Cosmetology', 'CAED',
+          'Carpenter', 'CHNM', 'COPA', 'Dental Lab Technician',
+          'Draughtsman (Civil)', 'Draughtsman (Mech.)', 'Dress Making', 'Electrician',
+          'Electronics Mechanic', 'Fashion Design Tech.', 'Fire Tech. & Safety', 'Fitter',
+          'Food Production (Gen.)', 'Forger & Heat Treater', 'Foundryman', 'HSI',
+          'ICTSM', 'Instrument Mechanic', 'Lab Assistant', 'Machinist',
+          'Mason', 'Mech. Agri. Machinery', 'Mech. Auto Elec.', 'Mechanic (Diesel)',
+          'Mechanic (RAC)', 'Mechanic (Tractor)', 'MMV', 'Painter (Gen.)',
+          'Plastic Processing Op.', 'Plumber', 'Pump Operator cum Mech.', 'Sewing Technology',
+          'Sheet Metal Worker', 'Solar Tech. (Elec.)', 'SOT (Embroidery)', 'Steno (English)',
+          'Steno (Hindi)', 'Surveyor', 'Tech. Power Electronics', 'Tool & Die Maker',
+          'Turner', 'Welder', 'Wireman', 'Other'
+        ]
+      ) || (
+        qualification == 'Diploma' && streamTrade in [
+          'Automobile Engineering', 'Chemical Engineering', 'Civil Engineering',
+          'Computer Science / IT', 'D.Pharma', 'Electrical Engineering',
+          'Electronics and Communication', 'Hotel Management', 'Mechanical Engineering',
+          'Textile Engineering', 'Other'
+        ]
+      ) || (
+        qualification == 'Graduation' && streamTrade in [
+          'B.A.', 'B.Arch', 'B.Com.', 'B.Ed.', 'B.Lib', 'B.P.Ed', 'B.Pharm', 'B.Sc.',
+          'B.Sc. (Agriculture)', 'B.Sc. (Nursing)', 'B.Tech / B.E.', 'B.Voc',
+          'BAMS / BMS', 'BBA', 'BCA', 'BDS', 'BFA', 'BHM', 'LLB', 'MBBS', 'Other'
+        ]
+      );
+    }
+
+    function isValidExperienceYears(years) {
+      return years in [
+        '1 Year', '2 Years', '3 Years', '4 Years', '5 Years',
+        '6 Years', '7 Years', '8 Years', '9 Years', '10 Years',
+        'More than 10 Years'
+      ];
+    }
+
+    function isValidRegistrationIdForSerial(regId, serialNo) {
+      return regId is string
+        && regId.size() >= 5
+        && regId.size() <= 20
+        && regId.matches('^[A-Z]{1,6}[0-9]{4,}$')
+        && serialNo is int
+        && serialNo >= 1
+        && int(regId.replace('^[A-Z]+', '')) == serialNo;
+    }
+
+    function isValidPassoutYear(yearStr) {
+      return yearStr is string
+        && yearStr.size() == 4
+        && yearStr.matches('^[0-9]{4}$')
+        && int(yearStr) >= 2000
+        && int(yearStr) <= ((request.time.year() + 1) > 2027 ? (request.time.year() + 1) : 2027);
+    }
+
+    function isValidEventConfig(data) {
+      return data.keys().hasAll(['eventName', 'eventDate', 'registrationOpen', 'updatedAt'])
+        && data.keys().hasOnly(['eventName', 'eventDate', 'registrationOpen', 'autoCloseAt', 'regPrefix', 'updatedAt'])
+        && data.eventName is string
+        && data.eventName.size() >= 1
+        && data.eventName.size() <= 120
+        && data.eventDate is string
+        && data.eventDate.size() >= 1
+        && data.eventDate.size() <= 60
+        && data.registrationOpen is bool
+        && (!('autoCloseAt' in data) || data.autoCloseAt == null || data.autoCloseAt is timestamp)
+        && (!('regPrefix' in data) || (data.regPrefix is string && data.regPrefix.matches('^[A-Z]{1,6}$')))
+        && data.updatedAt == request.time;
+    }
+
+    function isValidActiveEventSettings(data) {
+      return data.keys().hasAll([
+          'instituteName', 'eventName', 'eventDate', 'eventKey',
+          'regPrefix', 'registrationOpen', 'closedMessage', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'instituteName', 'eventName', 'eventDate', 'eventKey',
+          'regPrefix', 'registrationOpen', 'autoCloseAt', 'closedMessage', 'updatedAt'
+        ])
+        && data.instituteName is string
+        && data.instituteName.size() >= 1
+        && data.instituteName.size() <= 120
+        && data.eventName is string
+        && data.eventName.size() >= 1
+        && data.eventName.size() <= 120
+        && data.eventDate is string
+        && data.eventDate.size() >= 1
+        && data.eventDate.size() <= 60
+        && isValidId(data.eventKey)
+        && data.regPrefix is string
+        && data.regPrefix.matches('^[A-Z]{1,6}$')
+        && data.registrationOpen is bool
+        && (!('autoCloseAt' in data) || data.autoCloseAt == null || data.autoCloseAt is timestamp)
+        && data.closedMessage is string
+        && data.closedMessage.size() >= 1
+        && data.closedMessage.size() <= 300
+        && data.updatedAt == request.time;
+    }
+
+    function isValidCounter(data) {
+      return data.keys().hasAll(['lastRegNo', 'lastRequestId', 'updatedAt'])
+        && data.keys().hasOnly(['lastRegNo', 'lastRequestId', 'updatedAt'])
+        && data.lastRegNo is int
+        && data.lastRegNo >= 1
+        && isValidRequestId(data.lastRequestId)
+        && data.updatedAt == request.time;
+    }
+
+    function isValidReceipt(data, eventKey, requestId) {
+      return data.keys().hasAll(['requestId', 'eventKey', 'serialNo', 'registrationId', 'submittedAt'])
+        && data.keys().hasOnly(['requestId', 'eventKey', 'serialNo', 'registrationId', 'submittedAt'])
+        && data.requestId == requestId
+        && data.eventKey == eventKey
+        && isValidRequestId(data.requestId)
+        && isValidId(data.eventKey)
+        && isValidRegistrationIdForSerial(data.registrationId, data.serialNo)
+        && data.submittedAt == request.time;
+    }
+
+    function isValidRegistration(data, eventKey, requestId) {
+      return data.keys().hasAll([
+          'requestId', 'eventKey', 'serialNo', 'registrationId', 'submittedAt',
+          'candidateName', 'fatherName', 'dob', 'gender', 'category',
+          'mobile', 'email', 'address', 'state', 'district',
+          'qualification', 'streamTrade', 'otherDetails', 'institutionName',
+          'passoutYear', 'experienceStatus', 'experienceYears'
+        ])
+        && data.keys().hasOnly([
+          'requestId', 'eventKey', 'serialNo', 'registrationId', 'submittedAt',
+          'candidateName', 'fatherName', 'dob', 'gender', 'category',
+          'mobile', 'email', 'address', 'state', 'district',
+          'qualification', 'streamTrade', 'otherDetails', 'institutionName',
+          'passoutYear', 'experienceStatus', 'experienceYears'
+        ])
+        && data.requestId == requestId
+        && data.eventKey == eventKey
+        && isValidRequestId(data.requestId)
+        && isValidId(data.eventKey)
+        && isValidRegistrationIdForSerial(data.registrationId, data.serialNo)
+        && data.submittedAt == request.time
+        && isValidName(data.candidateName)
+        && isValidName(data.fatherName)
+        && isValidDob(data.dob)
+        && data.gender in ['Male', 'Female']
+        && data.category in ['General', 'OBC', 'SC', 'ST', 'EWS']
+        && isValidMobile(data.mobile)
+        && isValidEmail(data.email)
+        && data.address is string
+        && data.address.size() >= 5
+        && data.address.size() <= 300
+        && data.address.trim().size() >= 5
+        && data.state in ['Haryana', 'Rajasthan', 'Punjab', 'Uttar Pradesh', 'Himachal Pradesh', 'Uttarakhand', 'Other']
+        && data.district is string
+        && data.district.size() <= 40
+        && (
+          (data.state == 'Haryana' && isValidHaryanaDistrict(data.district))
+          || (data.state != 'Haryana' && data.district == '')
+        )
+        && data.qualification in ['10th', '12th', 'ITI', 'Diploma', 'Graduation']
+        && data.streamTrade is string
+        && data.streamTrade.size() >= 1
+        && data.streamTrade.size() <= 50
+        && isValidStreamForQualification(data.qualification, data.streamTrade)
+        && data.otherDetails is string
+        && data.otherDetails.size() <= 100
+        && (
+          (data.streamTrade == 'Other' && data.otherDetails.trim().size() >= 1)
+          || (data.streamTrade != 'Other' && data.otherDetails == '')
+        )
+        && data.institutionName is string
+        && data.institutionName.size() >= 2
+        && data.institutionName.size() <= 150
+        && data.institutionName.trim().size() >= 2
+        && (data.qualification != 'ITI' || data.institutionName != 'Other')
+        && isValidPassoutYear(data.passoutYear)
+        && data.experienceStatus in ['Fresher', 'Experienced']
+        && data.experienceYears is string
+        && data.experienceYears.size() <= 30
+        && (
+          (data.experienceStatus == 'Experienced' && isValidExperienceYears(data.experienceYears))
+          || (data.experienceStatus == 'Fresher' && data.experienceYears == '')
+        );
+    }
+
+    // Optional server-side open/close gate:
+    // If /events/{eventKey} document does not exist, registrations stay open (zero-edit event workflow).
+    // If an admin creates /events/{eventKey} with registrationOpen: false or a past autoCloseAt,
+    // Firestore blocks new registrations server-side.
+    function isEventOpenForRegistration(eventKey) {
+      let eventPath = /databases/$(database)/documents/events/$(eventKey);
+      return !exists(eventPath) || (
+        get(eventPath).data.registrationOpen == true
+        && (
+          !('autoCloseAt' in get(eventPath).data)
+          || get(eventPath).data.autoCloseAt == null
+          || request.time < get(eventPath).data.autoCloseAt
+        )
+      );
+    }
+
+    // ===================================================================
+    // Admin Role Collection (Server/Console managed only)
+    // ===================================================================
+    match /admins/{adminUid} {
+      allow get: if isValidId(adminUid) && isSignedIn() && (request.auth.uid == adminUid || isAdmin());
+      allow list: if isAdmin();
+      allow create, update, delete: if false;
+    }
+
+    // ===================================================================
+    // Global Active Event Settings (1 read per page load; admin-write only)
+    // ===================================================================
+    match /settings/{settingId} {
+      allow get: if settingId == 'activeEvent';
+      allow list: if false;
+      allow create, update: if isAdmin()
+        && settingId == 'activeEvent'
+        && isValidActiveEventSettings(incoming());
+      allow delete: if false;
+    }
+
+    // ===================================================================
+    // Events Configuration (Optional server-side open/close lock)
+    // ===================================================================
+    match /events/{eventKey} {
+      allow get: if isValidId(eventKey);
+      allow list: if isAdmin();
+      allow create: if isAdmin() && isValidId(eventKey) && isValidEventConfig(incoming());
+      allow update: if isAdmin()
+        && isValidId(eventKey)
+        && isValidEventConfig(incoming())
+        && incoming().diff(existing()).affectedKeys().hasOnly(['eventName', 'eventDate', 'registrationOpen', 'autoCloseAt', 'regPrefix', 'updatedAt']);
+      allow delete: if isAdmin() && isValidId(eventKey);
+
+      // Non-PII atomic sequence counter (only counterId == 'main')
+      match /counters/{counterId} {
+        allow get: if isValidId(eventKey) && counterId == 'main';
+        allow list: if false;
+        allow create: if isValidId(eventKey)
+          && counterId == 'main'
+          && isValidCounter(incoming())
+          && incoming().lastRegNo == 1
+          && existsAfter(/databases/$(database)/documents/events/$(eventKey)/registrations/$(incoming().lastRequestId))
+          && getAfter(/databases/$(database)/documents/events/$(eventKey)/registrations/$(incoming().lastRequestId)).data.serialNo == 1
+          && existsAfter(/databases/$(database)/documents/events/$(eventKey)/receipts/$(incoming().lastRequestId))
+          && getAfter(/databases/$(database)/documents/events/$(eventKey)/receipts/$(incoming().lastRequestId)).data.serialNo == 1;
+        allow update: if isValidId(eventKey)
+          && counterId == 'main'
+          && isValidCounter(incoming())
+          && incoming().diff(existing()).affectedKeys().hasOnly(['lastRegNo', 'lastRequestId', 'updatedAt'])
+          && incoming().lastRegNo == existing().lastRegNo + 1
+          && incoming().lastRequestId != existing().lastRequestId
+          && existsAfter(/databases/$(database)/documents/events/$(eventKey)/registrations/$(incoming().lastRequestId))
+          && getAfter(/databases/$(database)/documents/events/$(eventKey)/registrations/$(incoming().lastRequestId)).data.serialNo == incoming().lastRegNo
+          && existsAfter(/databases/$(database)/documents/events/$(eventKey)/receipts/$(incoming().lastRequestId))
+          && getAfter(/databases/$(database)/documents/events/$(eventKey)/receipts/$(incoming().lastRequestId)).data.serialNo == incoming().lastRegNo;
+        allow delete: if false;
+      }
+
+      // Non-PII idempotency receipts (unguessable UUIDv4 requestId, never listable)
+      match /receipts/{requestId} {
+        allow get: if isValidId(eventKey) && isValidRequestId(requestId);
+        allow list: if false;
+        allow create: if isValidId(eventKey)
+          && isValidRequestId(requestId)
+          && isValidReceipt(incoming(), eventKey, requestId)
+          && existsAfter(/databases/$(database)/documents/events/$(eventKey)/counters/main)
+          && getAfter(/databases/$(database)/documents/events/$(eventKey)/counters/main).data.lastRequestId == requestId
+          && getAfter(/databases/$(database)/documents/events/$(eventKey)/counters/main).data.lastRegNo == incoming().serialNo
+          && existsAfter(/databases/$(database)/documents/events/$(eventKey)/registrations/$(requestId))
+          && getAfter(/databases/$(database)/documents/events/$(eventKey)/registrations/$(requestId)).data.serialNo == incoming().serialNo
+          && getAfter(/databases/$(database)/documents/events/$(eventKey)/registrations/$(requestId)).data.registrationId == incoming().registrationId;
+        allow update, delete: if false;
+      }
+
+      // PII-protected candidate registrations (append-only; read/list strictly admin-only)
+      match /registrations/{requestId} {
+        allow get: if isAdmin() && isValidId(eventKey) && isValidRequestId(requestId);
+        allow list: if isAdmin();
+        allow create: if isValidId(eventKey)
+          && isValidRequestId(requestId)
+          && isValidRegistration(incoming(), eventKey, requestId)
+          && existsAfter(/databases/$(database)/documents/events/$(eventKey)/counters/main)
+          && getAfter(/databases/$(database)/documents/events/$(eventKey)/counters/main).data.lastRequestId == requestId
+          && getAfter(/databases/$(database)/documents/events/$(eventKey)/counters/main).data.lastRegNo == incoming().serialNo
+          && isEventOpenForRegistration(eventKey);
+        allow update, delete: if false;
+      }
+    }
+  }
+}

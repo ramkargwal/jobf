@@ -1,0 +1,241 @@
+# =====================================================================
+# वन-शॉट ऑटो-क्लोज़ वर्कफ़्लो:
+# केवल तभी ON रहता है जब REGISTRATION_OPEN = true किया गया हो।
+# रोज़ शाम 6:00 बजे IST जाँच करता है:
+#   - भविष्य की AUTO_CLOSE_DATE_TIME बाकी हो -> ON ही रहता है।
+#   - समय पूरा हो गया हो (या पुरानी/ग़लत/ख़ाली डेट के बाद 6 PM हो गया हो) ->
+#     REGISTRATION_OPEN = false सेव करता है, साइट redeploy करता है, और
+#     खुद को OFF (disable) कर लेता है ताकि दोबारा अनावश्यक न चले।
+# =====================================================================
+name: Auto-Close Registration
+
+on:
+  schedule:
+    # 12:30 UTC = 6:00 PM IST (Asia/Kolkata, UTC+05:30).
+    # Automatically enabled by deploy.yml when REGISTRATION_OPEN is set to true,
+    # and automatically disables itself after closing so it runs only ONCE per open.
+    - cron: '30 12 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+  actions: write
+
+concurrency:
+  group: 'pages'
+  cancel-in-progress: false
+
+jobs:
+  check-and-close:
+    runs-on: ubuntu-latest
+    outputs:
+      changed: ${{ steps.close.outputs.changed }}
+      should_disable: ${{ steps.close.outputs.should_disable }}
+      close_sha: ${{ steps.push.outputs.sha }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Auto-close registration if cutoff reached
+        id: close
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          node --input-type=module -e '
+            import fs from "node:fs";
+            import { execSync } from "node:child_process";
+
+            const CONFIG_PATH = "event/eventConfig.ts";
+            const IST_OFFSET_MS = 330 * 60 * 1000;
+            const src = fs.readFileSync(CONFIG_PATH, "utf8");
+
+            const openMatch = /^\s*const\s+REGISTRATION_OPEN\s*=\s*(true|false)\s*;/m.exec(src);
+            if (!openMatch || openMatch[1] !== "true") {
+              console.log("Registration is already closed in event/eventConfig.ts.");
+              fs.appendFileSync(process.env.GITHUB_OUTPUT, "changed=false\nshould_disable=true\n");
+              process.exit(0);
+            }
+
+            const dateTimeMatch = /^\s*const\s+AUTO_CLOSE_DATE_TIME\s*=\s*["\x27]([^"\x27]*)["\x27]\s*;/m.exec(src);
+            const rawDateTime = dateTimeMatch ? dateTimeMatch[1].trim() : "";
+            let explicitCloseAt = null;
+            if (rawDateTime) {
+              const dt = /^(\d{4})-(\d{2})-(\d{2})[ T]([01]\d|2[0-3]):([0-5]\d)(?::([0-5]\d))?$/.exec(rawDateTime);
+              if (dt) {
+                const yr = Number(dt[1]);
+                const mo = Number(dt[2]);
+                const dy = Number(dt[3]);
+                const hr = Number(dt[4]);
+                const mn = Number(dt[5]);
+                const sc = dt[6] ? Number(dt[6]) : 0;
+                const verify = new Date(Date.UTC(yr, mo - 1, dy, 0, 0, 0, 0));
+                if (
+                  verify.getUTCFullYear() === yr &&
+                  verify.getUTCMonth() === mo - 1 &&
+                  verify.getUTCDate() === dy
+                ) {
+                  explicitCloseAt = Date.UTC(yr, mo - 1, dy, hr, mn, sc, 0) - IST_OFFSET_MS;
+                }
+              }
+              if (explicitCloseAt === null) {
+                console.log(`Warning: invalid AUTO_CLOSE_DATE_TIME "${rawDateTime}"; falling back to AUTO_CLOSE_TIME.`);
+              }
+            }
+
+            const timeMatch = /^\s*const\s+AUTO_CLOSE_TIME\s*=\s*["\x27]([01]\d|2[0-3]):([0-5]\d)["\x27]\s*;/m.exec(src);
+            const closeHour = timeMatch ? Number(timeMatch[1]) : 18;
+            const closeMinute = timeMatch ? Number(timeMatch[2]) : 0;
+            const defaultCloseLabel = `${String(closeHour).padStart(2, "0")}:${String(closeMinute).padStart(2, "0")}`;
+            let closeLabel = defaultCloseLabel;
+
+            const isManual = process.env.EVENT_NAME === "workflow_dispatch";
+            if (!isManual) {
+              let openedSec = null;
+              try {
+                const patch = execSync(
+                  "git log --format=__COMMIT_TS__:%ct -p -n 30 -- event/eventConfig.ts",
+                  { encoding: "utf8" }
+                );
+                const blocks = patch.split("__COMMIT_TS__:");
+                for (const block of blocks) {
+                  if (!block) continue;
+                  const nl = block.indexOf("\n");
+                  const ts = Number((nl === -1 ? block : block.slice(0, nl)).trim());
+                  if (!Number.isFinite(ts) || ts <= 0) continue;
+                  const body = nl === -1 ? "" : block.slice(nl + 1);
+                  if (body.split("\n").some((line) => /^\+\s*const\s+REGISTRATION_OPEN\s*=\s*true\s*;/.test(line))) {
+                    openedSec = ts;
+                    break;
+                  }
+                }
+              } catch {}
+
+              if (openedSec !== null) {
+                const openedAtMs = openedSec * 1000;
+                if (explicitCloseAt !== null && explicitCloseAt > openedAtMs) {
+                  closeLabel = rawDateTime;
+                  if (Date.now() < explicitCloseAt) {
+                    console.log(`Explicit AUTO_CLOSE_DATE_TIME (${rawDateTime} IST) not reached yet; keeping enabled until ${new Date(explicitCloseAt).toISOString()}.`);
+                    fs.appendFileSync(process.env.GITHUB_OUTPUT, "changed=false\nshould_disable=false\n");
+                    process.exit(0);
+                  }
+                } else {
+                  if (explicitCloseAt !== null) {
+                    console.log(`AUTO_CLOSE_DATE_TIME "${rawDateTime}" is already in the past relative to open time; falling back to next ${defaultCloseLabel} IST.`);
+                  }
+                  const istOpened = new Date(openedAtMs + IST_OFFSET_MS);
+                  const y = istOpened.getUTCFullYear();
+                  const m = istOpened.getUTCMonth();
+                  let d = istOpened.getUTCDate();
+                  const openedMins = istOpened.getUTCHours() * 60 + istOpened.getUTCMinutes();
+                  const closeMins = closeHour * 60 + closeMinute;
+                  if (openedMins >= closeMins) d += 1;
+                  const autoCloseAt = Date.UTC(y, m, d, closeHour, closeMinute, 0, 0) - IST_OFFSET_MS;
+                  if (Date.now() < autoCloseAt) {
+                    console.log(`Opened after ${defaultCloseLabel} IST cutoff; keeping enabled until ${new Date(autoCloseAt).toISOString()}.`);
+                    fs.appendFileSync(process.env.GITHUB_OUTPUT, "changed=false\nshould_disable=false\n");
+                    process.exit(0);
+                  }
+                }
+              } else if (explicitCloseAt !== null) {
+                closeLabel = rawDateTime;
+                if (Date.now() < explicitCloseAt) {
+                  console.log(`Explicit AUTO_CLOSE_DATE_TIME (${rawDateTime} IST) not reached yet; keeping enabled until ${new Date(explicitCloseAt).toISOString()}.`);
+                  fs.appendFileSync(process.env.GITHUB_OUTPUT, "changed=false\nshould_disable=false\n");
+                  process.exit(0);
+                }
+              }
+            }
+
+            const updated = src.replace(
+              /^(\s*const\s+REGISTRATION_OPEN\s*=\s*)true(\s*;)/m,
+              "$1false$2"
+            );
+            if (updated === src) {
+              fs.appendFileSync(process.env.GITHUB_OUTPUT, "changed=false\nshould_disable=true\n");
+              process.exit(0);
+            }
+
+            fs.writeFileSync(CONFIG_PATH, updated, "utf8");
+            console.log(`Closed registration in event/eventConfig.ts (cutoff ${closeLabel} IST).`);
+            fs.appendFileSync(process.env.GITHUB_OUTPUT, "changed=true\nshould_disable=true\n");
+          '
+
+      - name: Commit and push closed status
+        id: push
+        if: steps.close.outputs.changed == 'true'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add event/eventConfig.ts
+          git commit -m "chore: auto-close registration"
+          git pull --rebase
+          git push
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+  deploy:
+    needs: check-and-close
+    if: needs.check-and-close.outputs.changed == 'true'
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.check-and-close.outputs.close_sha || 'main' }}
+          fetch-depth: 0
+
+      - name: Verify registration is closed in checked-out commit
+        run: |
+          grep -Eq '^\s*const\s+REGISTRATION_OPEN\s*=\s*false\s*;' event/eventConfig.ts || {
+            echo "Refusing to deploy: REGISTRATION_OPEN is not false in checked-out commit."
+            exit 1
+          }
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install dependencies
+        run: npm install --legacy-peer-deps
+
+      - name: Build application
+        run: npm run build
+
+      - name: Setup Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: './dist'
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
+
+  disable-self:
+    needs: [check-and-close, deploy]
+    if: |
+      always() &&
+      needs.check-and-close.result == 'success' &&
+      needs.check-and-close.outputs.should_disable == 'true' &&
+      (needs.deploy.result == 'success' || needs.deploy.result == 'skipped')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Disable auto-close workflow until next open
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow disable auto-close.yml
