@@ -38,11 +38,15 @@ A mobile-first online candidate registration portal built with **React + Vite + 
   - Public reads/lists/updates/deletes on candidate PII records are strictly blocked (admin-only reads).
   - Admin writes require a verified admin UID document at `/admins/{uid}`.
   - Full field-level validation (types, lengths, regex patterns, enums, cross-field rules, and `serverTimestamp()` integrity).
-  - Optional server-side open/close lock enforced directly by Firestore when `/events/{eventKey}` exists.
+  - Mandatory server-side lock against `/settings/activeEvent` enforcing exact `eventKey`, `registrationOpen == true`, non-expired `autoCloseAt`, and matching `regPrefix`.
+- **Zero-Quota Client Protection & Caching**:
+  - 3-minute `localStorage` cache for `settings/activeEvent` saves Firestore reads on refreshes and repeat visits.
+  - Safe Retry card on load failure/timeout (10s) so stale `eventConfig.ts` defaults never open a form against the wrong event.
+  - Minimum form fill time (6s), post-submit cooldown (30s), and a fail-open simple 3-digit captcha starting on the **4th+ registration** from the same device (with auto-next on wrong input).
 - **Low Read Overhead**:
-  - Opening the portal uses **1 Read** (`settings/activeEvent`).
+  - Opening the portal uses **0 Reads** (within cache TTL) or **1 Read** (`settings/activeEvent`).
   - Submitting a form uses **3 Writes** (and ~6–7 Reads including rules checks)—easily supporting **~6,500 registrations/day** on the free tier.
-  - Admin total registration count uses **1 Read** regardless of total entries.
+  - Admin total registration count uses **1 Read** regardless of total entries, and repeated CSV exports/summaries reuse an in-memory cache (**0 extra Reads**).
 
 ## Tech Stack
 - **React 19** + **TypeScript**
@@ -82,8 +86,9 @@ A mobile-first online candidate registration portal built with **React + Vite + 
 │   │   ├── firebaseAdmin.ts             # Auth, settings, stats, search & CSV export service
 │   │   └── firebaseRegistrationLogic.test.ts
 │   └── utils/
-│       ├── adminLogic.ts                # 5-tap detector, validation, IST helpers & CSV builder
+│       ├── adminLogic.ts                # 5-tap detector, validation, IST helpers, summary & CSV builder
 │       ├── autoClose.ts                 # IST auto-close cutoff parser & fallback logic
+│       ├── clientGuards.ts              # 3-min cache, timing/cooldown guards & fail-open 4th+ 3-digit captcha
 │       ├── duplicateRegistration.ts     # Local browser duplicate check helpers
 │       ├── formDraft.ts                 # sessionStorage draft autosave helper
 │       ├── slipImage.ts                 # Client-side Canvas PNG slip renderer
@@ -116,7 +121,7 @@ npm install --legacy-peer-deps
 npm run dev
 
 # Run all unit tests
-npx --no-install tsx --test src/utils/registrationLogic.test.ts src/utils/duplicateRegistration.test.ts src/utils/autoClose.test.ts src/utils/formDraft.test.ts src/utils/adminLogic.test.ts src/services/firebaseRegistrationLogic.test.ts
+npx --no-install tsx --test src/utils/registrationLogic.test.ts src/utils/duplicateRegistration.test.ts src/utils/autoClose.test.ts src/utils/formDraft.test.ts src/utils/adminLogic.test.ts src/utils/clientGuards.test.ts src/services/firebaseRegistrationLogic.test.ts
 
 # Type-check
 npm run lint

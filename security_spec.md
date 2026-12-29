@@ -10,7 +10,7 @@
    Verified via `existsAfter` and `getAfter` in `firestore.rules`.
 4. **Sequential Registration ID Binding**: `registrationId` must match `^[A-Z]{1,6}[0-9]{4,}$` and its numeric suffix must equal `serialNo`, which must equal the incremented counter `lastRegNo`.
 5. **Temporal Integrity**: `submittedAt` and counter `updatedAt` MUST strictly equal `request.time`.
-6. **Optional Server-Side Event Gate**: If `/events/{eventKey}` exists, `registrationOpen` MUST be `true` and (when `autoCloseAt` is set) `request.time < autoCloseAt`.
+6. **Mandatory Active Event Gate**: `/settings/activeEvent` MUST exist, match the target `eventKey`, have `registrationOpen == true`, (when `autoCloseAt` is set) satisfy `request.time < autoCloseAt`, and match `registrationId`'s prefix (`regPrefix`). Arbitrary, nonexistent, or previously active event keys are always denied.
 7. **Strict Validation Synchronicity**: Every field enforces exact type, `minLength`/`maxLength`, `pattern`, enum allowlists, and cross-field rules matching `src/utils/registrationLogic.ts` and `firebase-blueprint.json`.
 
 ## 2. The "Dirty Dozen" Adversarial Payloads
@@ -25,4 +25,6 @@
 9. **Haryana Missing District / Non-Haryana With District** — `state: "Haryana", district: ""` or `state: "Rajasthan", district: "Hansi"` -> `PERMISSION_DENIED`.
 10. **Invalid Name / Repeated Mobile** — `candidateName: "Amit123"` or `candidateName: "Rammmm"` or `mobile: "9999999999"` -> `PERMISSION_DENIED`.
 11. **Path ID Poisoning** — `requestId` shorter than 8 chars, longer than 80 chars, or containing spaces/symbols -> `PERMISSION_DENIED`.
-12. **Email Spoofing / Self-Assigned Admin** — Token claiming admin email with `email_verified: false`, or creating `/admins/{uid}` from client -> `PERMISSION_DENIED`.
+12. **Privilege Escalation / Self-Assigned Admin** — Creating `/admins/{uid}` from client (only existing UID docs in `/admins` satisfy `isAdmin()`) -> `PERMISSION_DENIED`.
+13. **Arbitrary / Closed Event Bypass** — Atomic commit to `/events/fake-event-999/...` or an old eventKey when `/settings/activeEvent` points elsewhere or is closed -> `PERMISSION_DENIED`.
+14. **Mismatched Registration Prefix** — Atomic commit using `registrationId: "FAKE0001"` when `/settings/activeEvent.regPrefix` is `"R"` -> `PERMISSION_DENIED`.

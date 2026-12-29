@@ -1,3 +1,4 @@
+import { RefreshCw } from 'lucide-react';
 import { useEffect, useMemo, useRef } from 'react';
 import {
   ADDRESS_MAX_LENGTH,
@@ -41,6 +42,12 @@ interface RegistrationFormProps {
   onStreamChange: (stream: string) => void;
   onExperienceStatusChange: (status: string) => void;
   onWebsiteChange: (val: string) => void;
+  captchaRequired?: boolean;
+  captchaCode?: string;
+  captchaInput?: string;
+  captchaError?: string;
+  onCaptchaInputChange?: (value: string) => void;
+  onCaptchaRefresh?: () => void;
   onSubmit: (firstErrorFocus: (field: FormFieldKey) => void) => void;
 }
 
@@ -57,6 +64,12 @@ export function RegistrationForm({
   submitting,
   submitLabel,
   bannerError,
+  captchaRequired = false,
+  captchaCode = '',
+  captchaInput = '',
+  captchaError = '',
+  onCaptchaInputChange,
+  onCaptchaRefresh,
   onFieldChange,
   onFieldBlur,
   onStateChange,
@@ -653,6 +666,84 @@ export function RegistrationForm({
         value={formData.website}
         onChange={(e) => onWebsiteChange(e.target.value)}
       />
+
+      {captchaRequired && captchaCode && (
+        <section
+          aria-labelledby="sec-captcha"
+          className="rounded-xl border border-[#dfd6ec] bg-white p-4 shadow-[0_4px_18px_rgba(36,7,91,0.06)] sm:p-5"
+        >
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex flex-col gap-1">
+              <label
+                id="sec-captcha"
+                htmlFor="captcha-input"
+                className="text-[15px] font-semibold text-[#1a1236]"
+              >
+                Security Code <span className="text-[#b91c1c]">*</span>
+              </label>
+              <p className="m-0 text-[13px] text-[#5c4f78]">
+                Please enter the 3-digit number shown here to continue.
+              </p>
+            </div>
+            <div className="flex items-center gap-2.5">
+              <div
+                aria-label={`Security code ${captchaCode.split('').join(' ')}`}
+                className="relative flex h-12 min-w-[116px] select-none items-center justify-center overflow-hidden rounded-lg border border-[#cfc3e6] bg-[#f4effd] px-4"
+              >
+                <svg
+                  className="pointer-events-none absolute inset-0 h-full w-full opacity-35"
+                  viewBox="0 0 120 48"
+                  preserveAspectRatio="none"
+                  aria-hidden="true"
+                >
+                  <line x1="0" y1="14" x2="120" y2="34" stroke="#6d28d9" strokeWidth="1" />
+                  <line x1="0" y1="36" x2="120" y2="10" stroke="#7c3aed" strokeWidth="1" />
+                </svg>
+                <span className="relative z-10 font-mono text-[24px] font-extrabold tracking-[0.28em] text-[#2a0968] tabular-nums">
+                  {captchaCode}
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={onCaptchaRefresh}
+                disabled={submitting}
+                aria-label="New 3-digit security code"
+                title="New code"
+                className="inline-flex h-12 w-12 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-[#cec3e0] bg-white text-[#3b0f8c] transition hover:bg-[#f4effd] focus:outline-none focus:ring-2 focus:ring-[#3b0f8c]/30 disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                <RefreshCw className="h-4.5 w-4.5" aria-hidden="true" />
+              </button>
+            </div>
+          </div>
+          <div className="mt-3">
+            <input
+              id="captcha-input"
+              name="captchaInput"
+              type="text"
+              inputMode="numeric"
+              maxLength={3}
+              autoComplete="off"
+              placeholder="Enter 3-digit code"
+              value={captchaInput}
+              aria-invalid={Boolean(captchaError)}
+              onChange={(e) => {
+                const digitsOnly = e.target.value.replace(/\D+/g, '').slice(0, 3);
+                onCaptchaInputChange?.(digitsOnly);
+              }}
+              className={`${INPUT_CLASS_BASE} max-w-[220px] text-center font-mono text-lg font-semibold tracking-[0.2em] tabular-nums placeholder:font-sans placeholder:text-[15px] placeholder:font-normal placeholder:tracking-normal ${
+                captchaError
+                  ? 'border-[#b91c1c] bg-[#fef2f2]'
+                  : 'border-[#cec3e0]'
+              }`}
+            />
+            {captchaError && (
+              <p role="alert" className="mt-1.5 text-[13.5px] font-medium text-[#b91c1c]">
+                {captchaError}
+              </p>
+            )}
+          </div>
+        </section>
+      )}
 
       <div className="pt-1">
         <button

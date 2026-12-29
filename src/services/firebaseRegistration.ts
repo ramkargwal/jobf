@@ -80,7 +80,7 @@ export async function submitRegistrationToFirebase(
   const receiptPath = `${eventPath}/receipts/${requestId}`;
   const regPath = `${eventPath}/registrations/${requestId}`;
 
-  const eventRef = doc(db, 'events', eventKey);
+  const activeEventRef = doc(db, 'settings', 'activeEvent');
   const counterRef = doc(db, 'events', eventKey, 'counters', 'main');
   const receiptRef = doc(db, 'events', eventKey, 'receipts', requestId);
   const regRef = doc(db, 'events', eventKey, 'registrations', requestId);
@@ -97,9 +97,9 @@ export async function submitRegistrationToFirebase(
       const response = await withTimeout(
         runTransaction(db, async (tx) => {
           // Read phase (all reads MUST happen before any writes in Firestore transactions)
-          const [receiptSnap, eventSnap, counterSnap] = await Promise.all([
+          const [receiptSnap, activeEventSnap, counterSnap] = await Promise.all([
             tx.get(receiptRef),
-            tx.get(eventRef),
+            tx.get(activeEventRef),
             tx.get(counterRef),
           ]);
 
@@ -117,20 +117,34 @@ export async function submitRegistrationToFirebase(
             };
           }
 
-          // 2. Optional server-side event open/close check
-          if (eventSnap.exists()) {
-            const evData = eventSnap.data();
-            const isClosedFlag = evData.registrationOpen === false;
-            const autoCloseDate =
-              evData.autoCloseAt != null ? timestampToDate(evData.autoCloseAt) : null;
-            const isExpired = autoCloseDate !== null && Date.now() >= autoCloseDate.getTime();
-            if (isClosedFlag || isExpired) {
-              return {
-                status: 'closed' as const,
-                message: closedFallbackMessage,
-              };
-            }
+          // 2. Mandatory server-side active event check (mirrors firestore.rules single source of truth)
+          if (!activeEventSnap.exists()) {
+            return {
+              status: 'closed' as const,
+              message: closedFallbackMessage,
+            };
           }
+          const activeData = activeEventSnap.data();
+          const isWrongEvent = String(activeData.eventKey || '') !== eventKey;
+          const isClosedFlag = activeData.registrationOpen !== true;
+          const autoCloseDate =
+            activeData.autoCloseAt != null ? timestampToDate(activeData.autoCloseAt) : null;
+          const isExpired = autoCloseDate !== null && Date.now() >= autoCloseDate.getTime();
+          if (isWrongEvent || isClosedFlag || isExpired) {
+            const serverClosedMsg =
+              typeof activeData.closedMessage === 'string' && activeData.closedMessage.trim()
+                ? activeData.closedMessage.trim()
+                : closedFallbackMessage;
+            return {
+              status: 'closed' as const,
+              message: serverClosedMsg,
+            };
+          }
+
+          const effectiveRegPrefix =
+            typeof activeData.regPrefix === 'string' && /^[A-Z]{1,6}$/.test(activeData.regPrefix)
+              ? activeData.regPrefix
+              : regPrefix;
 
           // 3. Atomic sequential numbering (starts at 1 for each event)
           const currentLastNo =
@@ -144,7 +158,7 @@ export async function submitRegistrationToFirebase(
             eventKey,
             requestId,
             serialNo: nextNum,
-            regPrefix,
+            regPrefix: effectiveRegPrefix,
           });
 
           const nowTs = serverTimestamp();

@@ -1,4 +1,4 @@
-import { FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
+import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { User } from 'firebase/auth';
 import {
   ArrowLeft,
@@ -130,6 +130,14 @@ function AdminDashboard({
 
   // Quick Copy Link feedback
   const [linkCopied, setLinkCopied] = useState(false);
+  const copyTimerRef = useRef<number | null>(null);
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current);
+      }
+    };
+  }, []);
 
   // Exact indexed search state (limit 20)
   const [searchMode, setSearchMode] = useState<'mobile' | 'registrationId'>('mobile');
@@ -315,15 +323,20 @@ function AdminDashboard({
       } else {
         const temp = document.createElement('textarea');
         temp.value = shareUrl;
-        temp.style.position = 'fixed';
-        temp.style.opacity = '0';
+        temp.className = 'fixed opacity-0 pointer-events-none';
         document.body.appendChild(temp);
         temp.select();
         document.execCommand('copy');
         temp.remove();
       }
       setLinkCopied(true);
-      window.setTimeout(() => setLinkCopied(false), 2000);
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current);
+      }
+      copyTimerRef.current = window.setTimeout(() => {
+        copyTimerRef.current = null;
+        setLinkCopied(false);
+      }, 2000);
     } catch {
       setSaveNotice({ tone: 'error', text: 'Unable to copy link automatically. Copy the URL from your browser bar.' });
     }

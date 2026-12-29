@@ -4,14 +4,21 @@ import type { ActiveEventState } from './adminLogic';
 import {
   ACTIVE_EVENT_CACHE_KEY,
   ACTIVE_EVENT_CACHE_TTL_MS,
+  CAPTCHA_AFTER_SUBMISSIONS,
+  DEVICE_SUBMIT_COUNT_KEY,
   MIN_FORM_FILL_MS,
   SUBMIT_COOLDOWN_MS,
   checkFormSubmitGuard,
   clearCachedActiveEvent,
+  generateThreeDigitCaptcha,
+  incrementDeviceSubmitCount,
+  isCaptchaRequired,
   loadCachedActiveEvent,
+  loadDeviceSubmitCount,
   loadLastSubmitAtMs,
   saveCachedActiveEvent,
   saveLastSubmitAtMs,
+  verifyThreeDigitCaptcha,
 } from './clientGuards';
 
 function createMemoryStorage() {
@@ -129,3 +136,63 @@ test('checkFormSubmitGuard enforces minimum fill time and post-submit cooldown c
   saveLastSubmitAtMs(now, storage);
   assert.equal(loadLastSubmitAtMs(storage), now);
 });
+
+test('device submit counter triggers captcha only on 4th+ registration and fails open on errors', () => {
+  assert.equal(CAPTCHA_AFTER_SUBMISSIONS, 3);
+  const storage = createMemoryStorage();
+
+  assert.equal(loadDeviceSubmitCount(storage), 0);
+  assert.equal(isCaptchaRequired(0), false);
+  assert.equal(incrementDeviceSubmitCount(storage), 1); // 1st complete
+  assert.equal(isCaptchaRequired(1), false);
+  assert.equal(incrementDeviceSubmitCount(storage), 2); // 2nd complete
+  assert.equal(isCaptchaRequired(2), false);
+  assert.equal(incrementDeviceSubmitCount(storage), 3); // 3rd complete -> 4th needs captcha
+  assert.equal(isCaptchaRequired(3), true);
+  assert.equal(isCaptchaRequired(7), true);
+
+  // Corrupt values and throwing storage fail open safely
+  storage.setItem(DEVICE_SUBMIT_COUNT_KEY, 'not-a-number');
+  assert.equal(loadDeviceSubmitCount(storage), 0);
+  storage.setItem(DEVICE_SUBMIT_COUNT_KEY, '-5');
+  assert.equal(loadDeviceSubmitCount(storage), 0);
+
+  const throwingStorage = {
+    getItem: () => {
+      throw new Error('blocked');
+    },
+    setItem: () => {
+      throw new Error('blocked');
+    },
+    removeItem: () => {
+      throw new Error('blocked');
+    },
+  };
+  assert.equal(loadDeviceSubmitCount(throwingStorage), 0);
+  assert.equal(incrementDeviceSubmitCount(throwingStorage), 1);
+  assert.equal(isCaptchaRequired(Number.NaN), false);
+});
+
+test('3-digit captcha generator produces valid distinct codes and verifier fails open if broken', () => {
+  // Always returns 3 digits 100..999 and avoids repeating previousCode
+  const fixedSame = generateThreeDigitCaptcha('100', () => 0);
+  assert.equal(/^\d{3}$/.test(fixedSame), true);
+  assert.notEqual(fixedSame, '100');
+
+  const throwingRandom = generateThreeDigitCaptcha('427', () => {
+    throw new Error('rng error');
+  });
+  assert.equal(/^\d{3}$/.test(throwingRandom), true);
+  assert.notEqual(throwingRandom, '427');
+
+  // Validation cases
+  assert.equal(verifyThreeDigitCaptcha('472', '472').valid, true);
+  assert.equal(verifyThreeDigitCaptcha('472', ' 472 ').valid, true);
+  assert.equal(verifyThreeDigitCaptcha('472', '').valid, false);
+  assert.equal(verifyThreeDigitCaptcha('472', '471').valid, false);
+
+  // Fail-open when expected code is missing or malformed
+  assert.deepEqual(verifyThreeDigitCaptcha('', '123'), { valid: true, skipped: true });
+  assert.deepEqual(verifyThreeDigitCaptcha('abc', '123'), { valid: true, skipped: true });
+});
+

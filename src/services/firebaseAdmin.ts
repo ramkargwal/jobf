@@ -94,15 +94,24 @@ export async function fetchActiveEventSettings(): Promise<ActiveEventState | nul
     const snap = await getDoc(doc(db, 'settings', 'activeEvent'));
     if (!snap.exists()) return null;
     const data = snap.data();
-    if (!data || typeof data.eventName !== 'string' || typeof data.eventDate !== 'string') {
+    if (
+      !data ||
+      typeof data.eventName !== 'string' ||
+      !data.eventName.trim() ||
+      typeof data.eventDate !== 'string' ||
+      !data.eventDate.trim() ||
+      typeof data.eventKey !== 'string' ||
+      !data.eventKey.trim()
+    ) {
       return null;
     }
+    const rawPrefix = typeof data.regPrefix === 'string' ? data.regPrefix.trim().toUpperCase() : 'R';
     return {
       instituteName: String(data.instituteName || 'Government ITI Hansi'),
       eventName: String(data.eventName),
       eventDate: String(data.eventDate),
-      eventKey: String(data.eventKey || ''),
-      regPrefix: String(data.regPrefix || 'R'),
+      eventKey: data.eventKey.trim(),
+      regPrefix: /^[A-Z]{1,6}$/.test(rawPrefix) ? rawPrefix : 'R',
       registrationOpen: Boolean(data.registrationOpen),
       autoCloseAtMs: toMillis(data.autoCloseAt),
       closedMessage: String(

@@ -1,4 +1,4 @@
-import { Calendar } from 'lucide-react';
+import { Calendar, RefreshCw, WifiOff } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { AdminPortal } from './components/AdminPanel';
 import { ConfirmationSlip } from './components/ConfirmationSlip';
@@ -23,12 +23,18 @@ import {
 } from './utils/duplicateRegistration';
 import { isAutoCloseExpired } from './utils/autoClose';
 import {
+  DEVICE_SUBMIT_COUNT_KEY,
   checkFormSubmitGuard,
   clearCachedActiveEvent,
+  generateThreeDigitCaptcha,
+  incrementDeviceSubmitCount,
+  isCaptchaRequired,
   loadCachedActiveEvent,
+  loadDeviceSubmitCount,
   loadLastSubmitAtMs,
   saveCachedActiveEvent,
   saveLastSubmitAtMs,
+  verifyThreeDigitCaptcha,
 } from './utils/clientGuards';
 import { clearFormDraft, loadFormDraft, saveFormDraft } from './utils/formDraft';
 import {
@@ -156,6 +162,8 @@ export default function App() {
     }),
   );
   const [eventLoading, setEventLoading] = useState(true);
+  const [eventLoadError, setEventLoadError] = useState(false);
+  const [eventReloadKey, setEventReloadKey] = useState(0);
   const [showAdmin, setShowAdmin] = useState(false);
   // ड्राफ़्ट लोड eventLoading पूरा होने के बाद सक्रिय इवेंट के नाम/तारीख़ से किया जाता है
   const [formData, setFormData] = useState<RegistrationFormData>(() => createEmptyFormData());
@@ -166,6 +174,16 @@ export default function App() {
   const [submitLabel, setSubmitLabel] = useState('कृपया प्रतीक्षा करें...');
   const [slipResult, setSlipResult] = useState<SubmissionResult | null>(null);
   const [duplicateMatch, setDuplicateMatch] = useState<SavedRegistrationRecord | null>(null);
+  const initialDeviceCountRef = useRef<number | null>(null);
+  if (initialDeviceCountRef.current === null) {
+    initialDeviceCountRef.current = loadDeviceSubmitCount();
+  }
+  const [deviceSubmitCount, setDeviceSubmitCount] = useState<number>(initialDeviceCountRef.current);
+  const [captchaCode, setCaptchaCode] = useState<string>(() =>
+    isCaptchaRequired(initialDeviceCountRef.current ?? 0) ? generateThreeDigitCaptcha() : '',
+  );
+  const [captchaInput, setCaptchaInput] = useState('');
+  const [captchaError, setCaptchaError] = useState('');
   // फ़ॉर्म खुला है या नहीं: सक्रिय इवेंट सेटिंग AND ऑटो-क्लोज़ समय — दोनों की जाँच
   const [isOpen, setIsOpen] = useState<boolean>(() =>
     isActiveEventCurrentlyOpen(
@@ -178,9 +196,11 @@ export default function App() {
   const submittingRef = useRef(false);
   const pendingRequestRef = useRef<PendingRequestRecord | null>(null);
   const nameWarnTimersRef = useRef<Partial<Record<'candidateName' | 'fatherName', number>>>({});
+  const captchaFocusTimerRef = useRef<number | null>(null);
   const adminTapStateRef = useRef<TapSequenceState>({ count: 0, lastTapAtMs: 0 });
   const formOpenedAtRef = useRef<number>(Date.now());
   const longTitle = isLongEventTitle(activeEvent.eventName);
+  const captchaRequired = Boolean(captchaCode) && isCaptchaRequired(deviceSubmitCount);
 
   const clearNameWarnTimer = (field: 'candidateName' | 'fatherName') => {
     const timerId = nameWarnTimersRef.current[field];
@@ -194,7 +214,28 @@ export default function App() {
     return () => {
       clearNameWarnTimer('candidateName');
       clearNameWarnTimer('fatherName');
+      if (captchaFocusTimerRef.current !== null) {
+        window.clearTimeout(captchaFocusTimerRef.current);
+      }
     };
+  }, []);
+
+  // अन्य खुले टैब में रजिस्ट्रेशन पूरा होने पर deviceSubmitCount और 4th+ कैप्चा तुरंत सिंक रखें
+  useEffect(() => {
+    const onStorage = (event: StorageEvent) => {
+      if (event.key !== DEVICE_SUBMIT_COUNT_KEY) return;
+      const latestCount = loadDeviceSubmitCount();
+      setDeviceSubmitCount(latestCount);
+      if (isCaptchaRequired(latestCount)) {
+        setCaptchaCode((prev) => prev || generateThreeDigitCaptcha());
+      } else {
+        setCaptchaCode('');
+        setCaptchaInput('');
+        setCaptchaError('');
+      }
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
   }, []);
 
   // पेज लोड पर पहले 3-मिनट का localStorage कैश देखें (बार-बार रिफ्रेश पर 0 Read खर्च होता है)।
@@ -202,13 +243,14 @@ export default function App() {
   useEffect(() => {
     let cancelled = false;
     let settled = false;
+    if (eventReloadKey > 0) {
+      setEventLoading(true);
+      setEventLoadError(false);
+    }
+
     const finish = (remote: ActiveEventState | null, fromCache = false) => {
       if (cancelled || settled) return;
       settled = true;
-      const resolvedEvent = remote || {
-        eventName: EVENT_CONFIG.eventName,
-        eventDate: EVENT_CONFIG.eventDate,
-      };
       if (remote) {
         if (!fromCache) {
           saveCachedActiveEvent(remote);
@@ -216,19 +258,22 @@ export default function App() {
         setActiveEvent(remote);
         setClosedMessage(remote.closedMessage);
         setIsOpen(isActiveEventCurrentlyOpen(remote, Date.now()));
+        setEventLoadError(false);
+        const savedDraft = loadFormDraft({
+          eventName: remote.eventName,
+          eventDate: remote.eventDate,
+        });
+        if (savedDraft) {
+          setFormData(savedDraft);
+        }
+        formOpenedAtRef.current = Date.now();
+      } else {
+        setEventLoadError(true);
       }
-      const savedDraft = loadFormDraft({
-        eventName: resolvedEvent.eventName,
-        eventDate: resolvedEvent.eventDate,
-      });
-      if (savedDraft) {
-        setFormData(savedDraft);
-      }
-      formOpenedAtRef.current = Date.now();
       setEventLoading(false);
     };
 
-    const cached = loadCachedActiveEvent(Date.now());
+    const cached = eventReloadKey === 0 ? loadCachedActiveEvent(Date.now()) : null;
     if (cached) {
       finish(cached, true);
       return () => {
@@ -236,7 +281,7 @@ export default function App() {
       };
     }
 
-    const timeoutId = window.setTimeout(() => finish(null), 6000);
+    const timeoutId = window.setTimeout(() => finish(null), 10000);
     fetchActiveEventSettings()
       .then((remote) => finish(remote))
       .catch(() => finish(null))
@@ -245,7 +290,12 @@ export default function App() {
       cancelled = true;
       window.clearTimeout(timeoutId);
     };
-  }, []);
+  }, [eventReloadKey]);
+
+  const handleRetryEventLoad = () => {
+    clearCachedActiveEvent();
+    setEventReloadKey((prev) => prev + 1);
+  };
 
   // ब्राउज़र टैब का Title और लिंक-प्रीव्यू Meta टैग्स activeEvent से सिंक रखना
   useEffect(() => {
@@ -268,10 +318,11 @@ export default function App() {
 
   // हर बदलाव पर फ़ॉर्म ड्राफ़्ट sessionStorage में सेव करें ताकि कॉल/रिफ्रेश पर डेटा न उड़े
   useEffect(() => {
-    if (eventLoading || !isOpen || slipResult || showAdmin) return;
+    if (eventLoading || eventLoadError || !isOpen || slipResult || showAdmin) return;
     saveFormDraft({ eventName: activeEvent.eventName, eventDate: activeEvent.eventDate }, formData);
   }, [
     eventLoading,
+    eventLoadError,
     formData,
     isOpen,
     slipResult,
@@ -312,6 +363,7 @@ export default function App() {
     setActiveEvent(nextEvent);
     setClosedMessage(nextEvent.closedMessage);
     setIsOpen(isActiveEventCurrentlyOpen(nextEvent, Date.now()));
+    setEventLoadError(false);
     if (eventChanged) {
       pendingRequestRef.current = null;
       clearPendingRequestStorage();
@@ -527,6 +579,13 @@ export default function App() {
       clearFormDraft();
       if (!result.deduplicated) {
         saveLastSubmitAtMs(Date.now());
+        const nextDeviceCount = incrementDeviceSubmitCount();
+        setDeviceSubmitCount(nextDeviceCount);
+        setCaptchaInput('');
+        setCaptchaError('');
+        if (isCaptchaRequired(nextDeviceCount)) {
+          setCaptchaCode((prev) => generateThreeDigitCaptcha(prev));
+        }
       }
       if (result.registrationId) {
         saveRegistrationToLocalStorage({
@@ -552,7 +611,42 @@ export default function App() {
     }
   };
 
-  // सबमिट बटन हैंडलर: डबल-टैप गार्ड → ऑटो-क्लोज़ जाँच → वैलिडेशन → लोकल डुप्लिकेट चेक
+  const enforceGuardsAndCaptcha = (): boolean => {
+    const guard = checkFormSubmitGuard({
+      nowMs: Date.now(),
+      formOpenedAtMs: formOpenedAtRef.current,
+      lastSubmitAtMs: loadLastSubmitAtMs(),
+    });
+    if (!guard.allowed) {
+      setBannerError(guard.message || 'Please wait a moment before submitting.');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      return false;
+    }
+    if (captchaRequired) {
+      const captchaCheck = verifyThreeDigitCaptcha(captchaCode, captchaInput);
+      if (!captchaCheck.valid) {
+        setCaptchaCode((prev) => generateThreeDigitCaptcha(prev));
+        setCaptchaInput('');
+        setCaptchaError(captchaCheck.message || 'Wrong code. Please enter the new 3-digit code.');
+        if (captchaFocusTimerRef.current !== null) {
+          window.clearTimeout(captchaFocusTimerRef.current);
+        }
+        captchaFocusTimerRef.current = window.setTimeout(() => {
+          captchaFocusTimerRef.current = null;
+          const el = document.getElementById('captcha-input');
+          if (el instanceof HTMLInputElement) {
+            el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            el.focus();
+          }
+        }, 0);
+        return false;
+      }
+      setCaptchaError('');
+    }
+    return true;
+  };
+
+  // सबमिट बटन हैंडलर: डबल-टैप गार्ड → ऑटो-क्लोज़ जाँच → वैलिडेशन → लोकल डुप्लिकेट चेक → टाइमिंग/कैप्चा गार्ड
   const handleSubmit = async (focusField: (field: FormFieldKey) => void) => {
     // Synchronous guard prevents rapid double-taps before React disables the button.
     if (submittingRef.current) return;
@@ -598,14 +692,7 @@ export default function App() {
         setDuplicateMatch(existing);
         return;
       }
-      const guard = checkFormSubmitGuard({
-        nowMs: Date.now(),
-        formOpenedAtMs: formOpenedAtRef.current,
-        lastSubmitAtMs: loadLastSubmitAtMs(),
-      });
-      if (!guard.allowed) {
-        setBannerError(guard.message || 'Please wait a moment before submitting.');
-        window.scrollTo({ top: 0, behavior: 'smooth' });
+      if (!enforceGuardsAndCaptcha()) {
         return;
       }
     }
@@ -613,7 +700,7 @@ export default function App() {
     await submitRegistration(payload);
   };
 
-  // यदि कैंडिडेट Duplicate पॉपअप से जानबूझकर नई एंट्री सबमिट करे (ऑटो-क्लोज़ चेक के साथ)
+  // यदि कैंडिडेट Duplicate पॉपअप से जानबूझकर नई एंट्री सबमिट करे (ऑटो-क्लोज़, कूलडाउन और 4th+ कैप्चा चेक के साथ)
   const handleForceSubmitDuplicate = async () => {
     if (submittingRef.current) return;
     if (
@@ -623,6 +710,10 @@ export default function App() {
       setDuplicateMatch(null);
       setIsOpen(false);
       window.scrollTo({ top: 0, behavior: 'smooth' });
+      return;
+    }
+    if (!enforceGuardsAndCaptcha()) {
+      setDuplicateMatch(null);
       return;
     }
     const payload = buildSubmissionPayload(formData);
@@ -643,6 +734,11 @@ export default function App() {
     setErrors({});
     setTouched({});
     setBannerError('');
+    setCaptchaInput('');
+    setCaptchaError('');
+    if (isCaptchaRequired(deviceSubmitCount)) {
+      setCaptchaCode((prev) => generateThreeDigitCaptcha(prev));
+    }
     setDuplicateMatch(null);
     setSubmitting(false);
     setSubmitLabel('कृपया प्रतीक्षा करें...');
@@ -786,6 +882,30 @@ export default function App() {
             eventName={activeEvent.eventName}
             eventDate={activeEvent.eventDate}
           />
+        ) : eventLoadError ? (
+          <section
+            aria-live="polite"
+            className="rounded-[20px] border border-slate-200/80 bg-white px-6 py-10 text-center shadow-[0_10px_28px_rgba(15,23,42,0.06)] sm:px-10 sm:py-12"
+          >
+            <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-indigo-50 text-indigo-700">
+              <WifiOff className="h-7 w-7" aria-hidden="true" />
+            </div>
+            <h2 className="font-display m-0 text-[20px] font-bold text-slate-900 sm:text-[22px]">
+              इवेंट जानकारी लोड नहीं हो सकी
+            </h2>
+            <p className="mx-auto mt-2.5 max-w-[440px] text-[14.5px] leading-relaxed text-slate-600">
+              कृपया अपना इंटरनेट कनेक्शन जाँचें और दोबारा कोशिश करें। लाइव सेटिंग लोड होने पर ही
+              रजिस्ट्रेशन फ़ॉर्म खुलेगा।
+            </p>
+            <button
+              type="button"
+              onClick={handleRetryEventLoad}
+              className="mt-6 inline-flex cursor-pointer items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#1f2c8f] to-[#5a22a6] px-6 py-3 text-[15px] font-semibold text-white shadow-[0_6px_18px_rgba(43,34,120,0.28)] transition hover:opacity-95 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:ring-offset-2 active:scale-[0.99]"
+            >
+              <RefreshCw className="h-4 w-4" aria-hidden="true" />
+              दोबारा कोशिश करें (Retry)
+            </button>
+          </section>
         ) : !isOpen ? (
           <RegistrationClosed
             message={closedMessage}
@@ -807,6 +927,19 @@ export default function App() {
             onStreamChange={handleStreamChange}
             onExperienceStatusChange={handleExperienceStatusChange}
             onWebsiteChange={(val) => setFormData((prev) => ({ ...prev, website: val }))}
+            captchaRequired={captchaRequired}
+            captchaCode={captchaCode}
+            captchaInput={captchaInput}
+            captchaError={captchaError}
+            onCaptchaInputChange={(val) => {
+              setCaptchaInput(val);
+              if (captchaError) setCaptchaError('');
+            }}
+            onCaptchaRefresh={() => {
+              setCaptchaCode((prev) => generateThreeDigitCaptcha(prev));
+              setCaptchaInput('');
+              setCaptchaError('');
+            }}
             onSubmit={handleSubmit}
           />
         )}

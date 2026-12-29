@@ -2,7 +2,7 @@
   "entities": {
     "EventConfig": {
       "title": "EventConfig",
-      "description": "Optional server-side open/close settings for a job fair event. When absent, registrations remain open per the GitHub eventConfig.ts setting.",
+      "description": "Admin-managed metadata archive for a job fair event. Live registration gating is enforced against /settings/activeEvent.",
       "type": "object",
       "properties": {
         "eventName": {
@@ -405,7 +405,7 @@
   "firestore": {
     "/events/{eventKey}": {
       "schema": { "$ref": "#/entities/EventConfig" },
-      "description": "Optional server-side configuration document for an event (open/close status and autoCloseAt)."
+      "description": "Admin-managed event metadata archive (authoritative open/close, eventKey, and regPrefix gating uses /settings/activeEvent)."
     },
     "/events/{eventKey}/counters/{counterId}": {
       "schema": { "$ref": "#/entities/RegistrationCounter" },

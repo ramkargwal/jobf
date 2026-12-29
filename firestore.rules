@@ -284,20 +284,20 @@ service cloud.firestore {
         );
     }
 
-    // Optional server-side open/close gate:
-    // If /events/{eventKey} document does not exist, registrations stay open (zero-edit event workflow).
-    // If an admin creates /events/{eventKey} with registrationOpen: false or a past autoCloseAt,
-    // Firestore blocks new registrations server-side.
-    function isEventOpenForRegistration(eventKey) {
-      let eventPath = /databases/$(database)/documents/events/$(eventKey);
-      return !exists(eventPath) || (
-        get(eventPath).data.registrationOpen == true
+    // Mandatory server-side active event gate (single source of truth):
+    // Requires /settings/activeEvent to exist, match eventKey, be open (and not past autoCloseAt),
+    // and match the configured regPrefix so fake or previously active events cannot accept writes.
+    function isActiveEventOpenForRegistration(eventKey, regId) {
+      let activePath = /databases/$(database)/documents/settings/activeEvent;
+      return exists(activePath)
+        && get(activePath).data.eventKey == eventKey
+        && get(activePath).data.registrationOpen == true
         && (
-          !('autoCloseAt' in get(eventPath).data)
-          || get(eventPath).data.autoCloseAt == null
-          || request.time < get(eventPath).data.autoCloseAt
+          !('autoCloseAt' in get(activePath).data)
+          || get(activePath).data.autoCloseAt == null
+          || request.time < get(activePath).data.autoCloseAt
         )
-      );
+        && regId.matches('^' + get(activePath).data.regPrefix + '[0-9]{4,}$');
     }
 
     // ===================================================================
@@ -322,7 +322,7 @@ service cloud.firestore {
     }
 
     // ===================================================================
-    // Events Configuration (Optional server-side open/close lock)
+    // Events Configuration (Admin-managed event metadata archive)
     // ===================================================================
     match /events/{eventKey} {
       allow get: if isValidId(eventKey);
@@ -385,7 +385,7 @@ service cloud.firestore {
           && existsAfter(/databases/$(database)/documents/events/$(eventKey)/counters/main)
           && getAfter(/databases/$(database)/documents/events/$(eventKey)/counters/main).data.lastRequestId == requestId
           && getAfter(/databases/$(database)/documents/events/$(eventKey)/counters/main).data.lastRegNo == incoming().serialNo
-          && isEventOpenForRegistration(eventKey);
+          && isActiveEventOpenForRegistration(eventKey, incoming().registrationId);
         allow update, delete: if false;
       }
     }

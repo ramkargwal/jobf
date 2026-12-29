@@ -196,3 +196,114 @@ export function checkFormSubmitGuard(input: SubmitGuardCheckInput): SubmitGuardC
 
   return { allowed: true };
 }
+
+// =====================================================================
+// 3. Fail-Open 4th+ Device Captcha (Simple 3-Digit Number)
+//    - 1st, 2nd, and 3rd registrations from a device: NO captcha.
+//    - 4th registration and onwards (count >= 3): simple 3-digit code.
+//    - Fail-open: storage errors or malformed state never block submit.
+// =====================================================================
+
+export const DEVICE_SUBMIT_COUNT_KEY = 'jobfair_device_submit_count_v1';
+export const CAPTCHA_AFTER_SUBMISSIONS = 3;
+
+export function loadDeviceSubmitCount(
+  storage: StorageLike | null = getDefaultStorage(),
+): number {
+  if (!storage) return 0;
+  try {
+    const raw = storage.getItem(DEVICE_SUBMIT_COUNT_KEY);
+    if (!raw) return 0;
+    const count = Number.parseInt(raw, 10);
+    if (!Number.isFinite(count) || count < 0) return 0;
+    return count;
+  } catch {
+    return 0;
+  }
+}
+
+export function incrementDeviceSubmitCount(
+  storage: StorageLike | null = getDefaultStorage(),
+): number {
+  const nextCount = loadDeviceSubmitCount(storage) + 1;
+  if (storage) {
+    try {
+      storage.setItem(DEVICE_SUBMIT_COUNT_KEY, String(nextCount));
+    } catch {
+      // Ignore storage errors so registration never stops.
+    }
+  }
+  return nextCount;
+}
+
+export function isCaptchaRequired(
+  deviceSubmitCount: number,
+  threshold: number = CAPTCHA_AFTER_SUBMISSIONS,
+): boolean {
+  if (typeof deviceSubmitCount !== 'number' || !Number.isFinite(deviceSubmitCount)) {
+    return false;
+  }
+  return deviceSubmitCount >= threshold;
+}
+
+export function generateThreeDigitCaptcha(
+  previousCode: string = '',
+  randomFn: () => number = Math.random,
+): string {
+  try {
+    let candidate = '';
+    for (let attempt = 0; attempt < 5; attempt++) {
+      const raw = randomFn();
+      const safeRaw = Number.isFinite(raw) ? Math.min(Math.max(raw, 0), 0.999999) : 0.427;
+      const num = 100 + Math.floor(safeRaw * 900);
+      candidate = String(num);
+      if (candidate !== previousCode) {
+        return candidate;
+      }
+    }
+    const prevNum = Number.parseInt(previousCode, 10);
+    if (Number.isFinite(prevNum) && prevNum >= 100 && prevNum <= 999) {
+      return String(prevNum === 999 ? 100 : prevNum + 1);
+    }
+    return candidate || '427';
+  } catch {
+    // Fail-safe: return a valid 3-digit code differing from previousCode.
+    return previousCode === '427' ? '583' : '427';
+  }
+}
+
+export interface CaptchaCheckResult {
+  valid: boolean;
+  skipped?: boolean;
+  message?: string;
+}
+
+export function verifyThreeDigitCaptcha(
+  expectedCode: string,
+  userInput: string,
+): CaptchaCheckResult {
+  try {
+    const cleanExpected = String(expectedCode || '').trim();
+    if (!/^\d{3}$/.test(cleanExpected)) {
+      // Fail-open if captcha state is unexpectedly missing or corrupted.
+      return { valid: true, skipped: true };
+    }
+    const cleanInput = String(userInput || '').trim();
+    if (!cleanInput) {
+      return {
+        valid: false,
+        message: 'Please enter the 3-digit code shown above.',
+      };
+    }
+    if (cleanInput !== cleanExpected) {
+      return {
+        valid: false,
+        message: 'Wrong code. A new 3-digit code is shown — please enter it.',
+      };
+    }
+    return { valid: true };
+  } catch {
+    // Fail-open so unexpected errors never block a candidate.
+    return { valid: true, skipped: true };
+  }
+}
