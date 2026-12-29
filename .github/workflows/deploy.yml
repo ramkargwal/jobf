@@ -1,8 +1,7 @@
 # =====================================================================
 # मुख्य Deploy वर्कफ़्लो:
 # main पर हर push पर Type-check, सभी Unit Tests और Vite Build चलाता है,
-# साइट GitHub Pages पर लाइव करता है, और REGISTRATION_OPEN के अनुसार
-# auto-close.yml को अपने-आप ON (true) या OFF (false) करता है।
+# और साइट GitHub Pages पर लाइव डिप्लॉय करता है।
 # =====================================================================
 name: Deploy to GitHub Pages
 
@@ -15,7 +14,6 @@ permissions:
   contents: read
   pages: write
   id-token: write
-  actions: write
 
 concurrency:
   group: 'pages'
@@ -68,15 +66,3 @@ jobs:
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v4
-
-      - name: Sync one-shot auto-close workflow state
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          if grep -Eq '^\s*const\s+REGISTRATION_OPEN\s*=\s*true\s*;' event/eventConfig.ts; then
-            echo "Registration is OPEN -> enabling auto-close.yml"
-            gh workflow enable auto-close.yml || true
-          else
-            echo "Registration is CLOSED -> disabling auto-close.yml"
-            gh workflow disable auto-close.yml || true
-          fi

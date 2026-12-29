@@ -8,11 +8,12 @@ import {
   Clock,
   Copy,
   Download,
+  LayoutDashboard,
   LogOut,
   RefreshCw,
   Save,
   Search,
-  Users,
+  Settings,
 } from 'lucide-react';
 import {
   downloadAllEventsCsv,
@@ -89,12 +90,27 @@ interface AdminDashboardProps {
   onSettingsSaved: (nextEvent: ActiveEventState) => void;
 }
 
+type AdminTab = 'overview' | 'settings' | 'export' | 'search';
+
+const ADMIN_TABS: Array<{ id: AdminTab; label: string; Icon: typeof LayoutDashboard }> = [
+  { id: 'overview', label: 'Overview', Icon: LayoutDashboard },
+  { id: 'settings', label: 'Settings', Icon: Settings },
+  { id: 'export', label: 'Export', Icon: Download },
+  { id: 'search', label: 'Search', Icon: Search },
+];
+
 function AdminDashboard({
   userEmail,
   activeEvent,
   onBack,
   onSettingsSaved,
 }: AdminDashboardProps) {
+  const [activeTab, setActiveTab] = useState<AdminTab>('overview');
+  const switchTab = (tab: AdminTab) => {
+    setActiveTab(tab);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
   // Dashboard live stats (1 Read from counters/main)
   const [totalCount, setTotalCount] = useState<number | null>(null);
   const [lastRegAtMs, setLastRegAtMs] = useState<number | null>(null);
@@ -130,6 +146,7 @@ function AdminDashboard({
 
   // Quick Copy Link feedback
   const [linkCopied, setLinkCopied] = useState(false);
+  const [copyError, setCopyError] = useState('');
   const copyTimerRef = useRef<number | null>(null);
   useEffect(() => {
     return () => {
@@ -255,6 +272,7 @@ function AdminDashboard({
       tone: 'success',
       text: `Loaded "${selectedEvent.eventName} (${selectedEvent.eventDate})" into the editor. Press Save Settings to make it live.`,
     });
+    switchTab('settings');
   };
 
   const handleExportSingle = async () => {
@@ -316,6 +334,7 @@ function AdminDashboard({
   };
 
   const handleCopyLink = async () => {
+    setCopyError('');
     try {
       const shareUrl = `${window.location.origin}${window.location.pathname}`;
       if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
@@ -338,7 +357,7 @@ function AdminDashboard({
         setLinkCopied(false);
       }, 2000);
     } catch {
-      setSaveNotice({ tone: 'error', text: 'Unable to copy link automatically. Copy the URL from your browser bar.' });
+      setCopyError('Unable to copy link automatically. Copy the URL from your browser bar.');
     }
   };
 
@@ -404,7 +423,7 @@ function AdminDashboard({
   const liveOpen = isActiveEventCurrentlyOpen(activeEvent, nowMs);
 
   return (
-    <div className="space-y-5" data-testid="admin-dashboard">
+    <div className="space-y-5 pb-24" data-testid="admin-dashboard">
       {/* Top Action Bar */}
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#dfd6ec] bg-white px-4 py-3.5 shadow-[0_4px_18px_rgba(36,7,91,0.06)] sm:px-5">
         <div>
@@ -413,116 +432,216 @@ function AdminDashboard({
           </h2>
           <p className="m-0 mt-0.5 text-[13px] text-[#54466c]">{userEmail}</p>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex w-full flex-nowrap items-center gap-1.5 sm:w-auto sm:gap-2">
           <button
             type="button"
             onClick={handleCopyLink}
-            className="inline-flex min-h-[40px] cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg border border-[#cfc4e2] bg-[#f8f5fe] px-3 py-2 text-[13.5px] font-semibold text-[#3b0f8c] transition hover:bg-[#efe7ff]"
+            className="inline-flex min-h-[34px] flex-1 cursor-pointer items-center justify-center gap-1 whitespace-nowrap rounded-lg border border-[#cfc4e2] bg-[#f8f5fe] px-2 py-1.5 text-[12px] font-semibold text-[#3b0f8c] transition hover:bg-[#efe7ff] sm:min-h-[38px] sm:flex-initial sm:gap-1.5 sm:px-3 sm:text-[13px]"
           >
             {linkCopied ? (
-              <Check className="h-4 w-4 text-[#15803d]" aria-hidden="true" />
+              <Check className="h-3.5 w-3.5 shrink-0 text-[#15803d] sm:h-4 sm:w-4" aria-hidden="true" />
             ) : (
-              <Copy className="h-4 w-4" aria-hidden="true" />
+              <Copy className="h-3.5 w-3.5 shrink-0 sm:h-4 sm:w-4" aria-hidden="true" />
             )}
             <span>{linkCopied ? 'Copied!' : 'Copy Link'}</span>
           </button>
           <button
             type="button"
             onClick={onBack}
-            className="inline-flex min-h-[40px] cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg border border-[#cfc4e2] bg-white px-3 py-2 text-[13.5px] font-semibold text-[#1a1236] transition hover:bg-[#f8f5fe]"
+            className="inline-flex min-h-[34px] flex-1 cursor-pointer items-center justify-center gap-1 whitespace-nowrap rounded-lg border border-[#cfc4e2] bg-white px-2 py-1.5 text-[12px] font-semibold text-[#1a1236] transition hover:bg-[#f8f5fe] sm:min-h-[38px] sm:flex-initial sm:gap-1.5 sm:px-3 sm:text-[13px]"
           >
-            <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+            <ArrowLeft className="h-3.5 w-3.5 shrink-0 sm:h-4 sm:w-4" aria-hidden="true" />
             <span>View Form</span>
           </button>
           <button
             type="button"
             onClick={handleLogout}
-            className="inline-flex min-h-[40px] cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg border border-[#c4121a]/30 bg-[#fef2f2] px-3 py-2 text-[13.5px] font-semibold text-[#991b1b] transition hover:bg-[#fee2e2]"
+            className="inline-flex min-h-[34px] flex-1 cursor-pointer items-center justify-center gap-1 whitespace-nowrap rounded-lg border border-[#c4121a]/30 bg-[#fef2f2] px-2 py-1.5 text-[12px] font-semibold text-[#991b1b] transition hover:bg-[#fee2e2] sm:min-h-[38px] sm:flex-initial sm:gap-1.5 sm:px-3 sm:text-[13px]"
           >
-            <LogOut className="h-4 w-4" aria-hidden="true" />
+            <LogOut className="h-3.5 w-3.5 shrink-0 sm:h-4 sm:w-4" aria-hidden="true" />
             <span>Logout</span>
           </button>
         </div>
       </div>
 
-      {/* KPI Status Cards (Uses only 1 Read from counters/main) */}
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-        <div className="rounded-xl border border-[#dfd6ec] bg-white p-4 shadow-[0_4px_18px_rgba(36,7,91,0.05)]">
-          <div className="text-[12.5px] font-semibold uppercase tracking-wide text-[#6b5d82]">
-            Form Status
-          </div>
-          <div className="mt-2 flex items-center gap-2">
-            <span
-              className={`inline-block h-2.5 w-2.5 rounded-full ${
-                liveOpen ? 'bg-[#15803d]' : 'bg-[#c4121a]'
-              }`}
-              aria-hidden="true"
-            />
-            <span className="text-[19px] font-extrabold text-[#1a1236]">
-              {liveOpen ? 'Open' : 'Closed'}
-            </span>
-          </div>
-          <p className="m-0 mt-1 text-[13px] text-[#54466c]">
-            {formatRemainingTime(nowMs, activeEvent.autoCloseAtMs)}
-          </p>
-        </div>
-
-        <div className="rounded-xl border border-[#dfd6ec] bg-white p-4 shadow-[0_4px_18px_rgba(36,7,91,0.05)]">
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-[12.5px] font-semibold uppercase tracking-wide text-[#6b5d82]">
-              Total Registrations
-            </span>
-            <Users className="h-4 w-4 text-[#3b0f8c]" aria-hidden="true" />
-          </div>
-          <div className="mt-2 flex items-baseline justify-between gap-2">
-            <span className="text-[24px] font-extrabold tabular-nums text-[#3b0f8c]">
-              {statsLoading ? '...' : totalCount !== null ? totalCount : '—'}
-            </span>
-            <button
-              type="button"
-              onClick={() => void loadStats(activeEvent.eventKey)}
-              disabled={statsLoading}
-              aria-label="Refresh registration count"
-              className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-[#cfc4e2] bg-[#f8f5fe] px-2.5 py-1 text-[12.5px] font-semibold text-[#3b0f8c] transition hover:bg-[#efe7ff] disabled:opacity-60"
-            >
-              <RefreshCw
-                className={`h-3.5 w-3.5 ${statsLoading ? 'animate-spin' : ''}`}
-                aria-hidden="true"
-              />
-              <span>Refresh</span>
-            </button>
-          </div>
-          <p className="m-0 mt-1 truncate text-[12.5px] text-[#54466c]" title={activeEvent.eventName}>
-            Active: {activeEvent.eventName}
-          </p>
-        </div>
-
-        <div className="rounded-xl border border-[#dfd6ec] bg-white p-4 shadow-[0_4px_18px_rgba(36,7,91,0.05)]">
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-[12.5px] font-semibold uppercase tracking-wide text-[#6b5d82]">
-              Last Registration
-            </span>
-            <Clock className="h-4 w-4 text-[#3b0f8c]" aria-hidden="true" />
-          </div>
-          <div className="mt-2 text-[14.5px] font-bold text-[#1a1236]">
-            {lastRegAtMs ? formatISTDisplay(lastRegAtMs) : 'No entries yet'}
-          </div>
-          <p className="m-0 mt-1 truncate text-[12.5px] text-[#54466c]" title={activeEvent.eventKey}>
-            Folder: {activeEvent.eventKey}
-          </p>
-        </div>
-      </div>
-
-      {statsError && (
+      {copyError && (
         <div
           role="alert"
           className="rounded-lg border border-[#c4121a]/30 bg-[#fef2f2] px-4 py-2.5 text-[13.5px] font-medium text-[#991b1b]"
         >
-          {statsError}
+          {copyError}
         </div>
       )}
 
-      {/* Event Settings Card */}
+      {/* Tab 1: Overview */}
+      {activeTab === 'overview' && (
+        <div className="space-y-4">
+          {/* Combined Status + Total Registrations Card (Uses only 1 Read from counters/main) */}
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-[1.35fr_1fr]">
+            <div className="overflow-hidden rounded-2xl border border-[#dfd6ec] bg-white shadow-[0_8px_26px_rgba(36,7,91,0.08)]">
+              <div
+                aria-hidden="true"
+                className={`h-[3px] w-full ${
+                  liveOpen
+                    ? 'bg-gradient-to-r from-[#15803d] via-[#3b0f8c] to-[#6d28d9]'
+                    : 'bg-gradient-to-r from-[#c4121a] via-[#7f1d1d] to-[#3b0f8c]'
+                }`}
+              />
+              <div className="grid grid-cols-2 divide-x divide-[#ece6f6]">
+                {/* Left: Form Status */}
+                <div
+                  className={`flex min-w-0 flex-col justify-between gap-2.5 p-4 sm:p-4.5 ${
+                    liveOpen
+                      ? 'bg-gradient-to-br from-[#ecfdf5]/75 via-white to-white'
+                      : 'bg-gradient-to-br from-[#fef2f2]/80 via-white to-white'
+                  }`}
+                >
+                  <div className="flex min-h-[26px] items-center">
+                    <span className="text-[11px] font-bold uppercase tracking-[0.06em] text-[#6b5d82] sm:text-[11.5px]">
+                      Form Status
+                    </span>
+                  </div>
+                  <div className="flex min-h-[38px] items-center">
+                    <span
+                      className={`inline-flex items-center gap-2 rounded-full px-3 py-1 text-[16px] font-extrabold leading-none tracking-[-0.01em] ring-1 ring-inset sm:text-[17px] ${
+                        liveOpen
+                          ? 'bg-[#e7f8ee] text-[#146c37] ring-[#15803d]/20'
+                          : 'bg-[#fdecec] text-[#a61b1b] ring-[#c4121a]/20'
+                      }`}
+                    >
+                      <span
+                        className={`inline-block h-2 w-2 shrink-0 rounded-full ${
+                          liveOpen ? 'bg-[#16a34a]' : 'bg-[#dc2626]'
+                        }`}
+                        aria-hidden="true"
+                      />
+                      <span>{liveOpen ? 'Open' : 'Closed'}</span>
+                    </span>
+                  </div>
+                  <div className="flex min-h-[18px] items-center gap-1.5 text-[12px] font-medium text-[#54466c] sm:text-[12.5px]">
+                    <Clock className="h-3.5 w-3.5 shrink-0 text-[#7c6b96]" aria-hidden="true" />
+                    <span className="truncate">{formatRemainingTime(nowMs, activeEvent.autoCloseAtMs)}</span>
+                  </div>
+                </div>
+
+                {/* Right: Total Registrations */}
+                <div className="flex min-w-0 flex-col justify-between gap-2.5 bg-gradient-to-br from-[#f4efff]/80 via-white to-white p-4 sm:p-4.5">
+                  <div className="flex min-h-[26px] items-center justify-between gap-1.5">
+                    <span className="truncate text-[11px] font-bold uppercase tracking-[0.06em] text-[#6b5d82] sm:text-[11.5px]">
+                      <span className="sm:hidden">Total Reg.</span>
+                      <span className="hidden sm:inline">Total Registrations</span>
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => void loadStats(activeEvent.eventKey)}
+                      disabled={statsLoading}
+                      aria-label="Refresh registration count"
+                      title="Refresh registration count"
+                      className="inline-flex h-[26px] w-[26px] shrink-0 cursor-pointer items-center justify-center rounded-full border border-[#d6c9ea] bg-white text-[#3b0f8c] shadow-[0_1px_4px_rgba(59,15,140,0.08)] transition hover:border-[#b79ee0] hover:bg-[#f2ecfd] active:scale-95 disabled:opacity-60"
+                    >
+                      <RefreshCw
+                        className={`h-3.5 w-3.5 ${statsLoading ? 'animate-spin' : ''}`}
+                        aria-hidden="true"
+                      />
+                    </button>
+                  </div>
+                  <div className="flex min-h-[38px] items-center">
+                    <span className="text-[32px] font-extrabold leading-none tracking-tight tabular-nums text-[#3b0f8c]">
+                      {statsLoading ? '...' : totalCount !== null ? totalCount : '—'}
+                    </span>
+                  </div>
+                  <p
+                    className="m-0 flex min-h-[18px] items-center truncate text-[12px] font-medium text-[#54466c] sm:text-[12.5px]"
+                    title={activeEvent.eventName}
+                  >
+                    {activeEvent.eventName}
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            <div className="flex flex-col justify-between gap-2 rounded-2xl border border-[#dfd6ec] bg-white p-4 shadow-[0_6px_22px_rgba(36,7,91,0.06)] sm:p-4.5">
+              <div className="flex min-h-[26px] items-center justify-between gap-2">
+                <span className="text-[11px] font-bold uppercase tracking-[0.06em] text-[#6b5d82] sm:text-[11.5px]">
+                  Last Registration
+                </span>
+                <span className="inline-flex h-[26px] w-[26px] shrink-0 items-center justify-center rounded-full bg-[#f4efff] text-[#3b0f8c]">
+                  <Clock className="h-3.5 w-3.5" aria-hidden="true" />
+                </span>
+              </div>
+              <div className="text-[15px] font-bold leading-snug text-[#1a1236]">
+                {lastRegAtMs ? formatISTDisplay(lastRegAtMs) : 'No entries yet'}
+              </div>
+              <p className="m-0 truncate text-[12px] font-medium text-[#54466c] sm:text-[12.5px]" title={activeEvent.eventKey}>
+                Folder: {activeEvent.eventKey}
+              </p>
+            </div>
+          </div>
+
+          {statsError && (
+            <div
+              role="alert"
+              className="rounded-lg border border-[#c4121a]/30 bg-[#fef2f2] px-4 py-2.5 text-[13.5px] font-medium text-[#991b1b]"
+            >
+              {statsError}
+            </div>
+          )}
+
+          {/* Active Event Details Summary + Quick Tab Shortcuts */}
+          <section className="rounded-xl border border-[#dfd6ec] bg-white p-5 shadow-[0_4px_18px_rgba(36,7,91,0.06)] sm:p-6">
+            <h3 className="font-display m-0 border-b border-[#ece5f5] pb-3 text-[17.5px] font-bold text-[#3b0f8c]">
+              Active Event Details
+            </h3>
+            <dl className="m-0 mt-4 grid grid-cols-1 gap-x-6 gap-y-3 text-[13.5px] sm:grid-cols-2">
+              <div className="flex flex-col gap-0.5">
+                <dt className="text-[12px] font-semibold uppercase tracking-wide text-[#6b5d82]">
+                  Event Name
+                </dt>
+                <dd className="m-0 font-semibold text-[#1a1236]">{activeEvent.eventName}</dd>
+              </div>
+              <div className="flex flex-col gap-0.5">
+                <dt className="text-[12px] font-semibold uppercase tracking-wide text-[#6b5d82]">
+                  Event Date
+                </dt>
+                <dd className="m-0 font-semibold text-[#1a1236]">{activeEvent.eventDate}</dd>
+              </div>
+              <div className="flex flex-col gap-0.5">
+                <dt className="text-[12px] font-semibold uppercase tracking-wide text-[#6b5d82]">
+                  Institute
+                </dt>
+                <dd className="m-0 font-medium text-[#1a1236]">{activeEvent.instituteName}</dd>
+              </div>
+              <div className="flex flex-col gap-0.5">
+                <dt className="text-[12px] font-semibold uppercase tracking-wide text-[#6b5d82]">
+                  ID Prefix
+                </dt>
+                <dd className="m-0 font-semibold tabular-nums text-[#3b0f8c]">
+                  {activeEvent.regPrefix || 'R'} (starts at {activeEvent.regPrefix || 'R'}0001)
+                </dd>
+              </div>
+              <div className="flex flex-col gap-0.5">
+                <dt className="text-[12px] font-semibold uppercase tracking-wide text-[#6b5d82]">
+                  Auto-Close (IST)
+                </dt>
+                <dd className="m-0 font-medium text-[#1a1236]">
+                  {activeEvent.autoCloseAtMs ? formatISTDisplay(activeEvent.autoCloseAtMs) : 'Disabled'}
+                </dd>
+              </div>
+              <div className="flex flex-col gap-0.5">
+                <dt className="text-[12px] font-semibold uppercase tracking-wide text-[#6b5d82]">
+                  Folder ID
+                </dt>
+                <dd className="m-0 truncate font-mono text-[12.5px] text-[#54466c]" title={activeEvent.eventKey}>
+                  {activeEvent.eventKey}
+                </dd>
+              </div>
+            </dl>
+          </section>
+        </div>
+      )}
+
+      {/* Tab 2: Event Settings Card */}
+      {activeTab === 'settings' && (
       <section className="rounded-xl border border-[#dfd6ec] bg-white p-5 shadow-[0_4px_18px_rgba(36,7,91,0.06)] sm:p-6">
         <h3 className="font-display m-0 border-b border-[#ece5f5] pb-3 text-[17.5px] font-bold text-[#3b0f8c]">
           Active Job Fair Settings
@@ -546,6 +665,61 @@ function AdminDashboard({
         )}
 
         <form onSubmit={handleSaveSettings} className="space-y-4" noValidate>
+          <div className="space-y-4 rounded-lg border border-[#e3dbf0] bg-[#faf8fd] p-3.5 sm:p-4">
+            <div>
+              <span className="mb-1.5 block text-[14px] font-semibold text-[#1a1236]">
+                Registration Switch
+              </span>
+              <div className="flex min-h-[44px] items-center gap-3 rounded-lg border border-[#cfc4e2] bg-white px-3.5">
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={formState.registrationOpen}
+                  aria-label="Toggle registration open or closed"
+                  onClick={() =>
+                    setFormState((p) => ({ ...p, registrationOpen: !p.registrationOpen }))
+                  }
+                  className={`relative inline-flex h-7 w-12 shrink-0 cursor-pointer items-center rounded-full transition ${
+                    formState.registrationOpen ? 'bg-[#15803d]' : 'bg-[#94a3b8]'
+                  }`}
+                >
+                  <span
+                    className={`inline-block h-5 w-5 transform rounded-full bg-white shadow transition ${
+                      formState.registrationOpen ? 'translate-x-6' : 'translate-x-1'
+                    }`}
+                  />
+                </button>
+                <span className="text-[14px] font-semibold text-[#1a1236]">
+                  {formState.registrationOpen ? 'Open (Accepting entries)' : 'Closed (Paused)'}
+                </span>
+              </div>
+            </div>
+
+            <div>
+              <label htmlFor="adm-closed-msg" className="mb-1.5 block text-[14px] font-semibold text-[#1a1236]">
+                Closed Message *
+              </label>
+              <div className="grid w-full">
+                <div
+                  aria-hidden="true"
+                  className="invisible col-start-1 row-start-1 min-h-[76px] whitespace-pre-wrap break-words rounded-lg border border-transparent px-3 py-2.5 text-[14.5px] leading-relaxed"
+                >
+                  {`${formState.closedMessage || ''} `}
+                </div>
+                <textarea
+                  id="adm-closed-msg"
+                  maxLength={300}
+                  value={formState.closedMessage}
+                  onChange={(e) => setFormState((p) => ({ ...p, closedMessage: e.target.value }))}
+                  className="col-start-1 row-start-1 min-h-[76px] w-full resize-none overflow-hidden rounded-lg border border-[#cfc4e2] bg-white px-3 py-2.5 text-[14.5px] leading-relaxed text-[#1a1236] outline-none focus:border-[#3b0f8c] focus:ring-2 focus:ring-[#3b0f8c]/20"
+                />
+              </div>
+              {formErrors.closedMessage && (
+                <p className="m-0 mt-1 text-[12.5px] font-medium text-[#b91c1c]">{formErrors.closedMessage}</p>
+              )}
+            </div>
+          </div>
+
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div>
               <label htmlFor="adm-event-name" className="mb-1.5 block text-[14px] font-semibold text-[#1a1236]">
@@ -620,7 +794,7 @@ function AdminDashboard({
               )}
             </div>
 
-            <div>
+            <div className="sm:col-span-2">
               <label htmlFor="adm-autoclose" className="mb-1.5 block text-[14px] font-semibold text-[#1a1236]">
                 Auto-Close Date &amp; Time (IST)
               </label>
@@ -670,52 +844,6 @@ function AdminDashboard({
                 </p>
               )}
             </div>
-
-            <div>
-              <span className="mb-1.5 block text-[14px] font-semibold text-[#1a1236]">
-                Registration Switch
-              </span>
-              <div className="flex min-h-[44px] items-center gap-3 rounded-lg border border-[#cfc4e2] bg-[#faf8fd] px-3.5">
-                <button
-                  type="button"
-                  role="switch"
-                  aria-checked={formState.registrationOpen}
-                  aria-label="Toggle registration open or closed"
-                  onClick={() =>
-                    setFormState((p) => ({ ...p, registrationOpen: !p.registrationOpen }))
-                  }
-                  className={`relative inline-flex h-7 w-12 shrink-0 cursor-pointer items-center rounded-full transition ${
-                    formState.registrationOpen ? 'bg-[#15803d]' : 'bg-[#94a3b8]'
-                  }`}
-                >
-                  <span
-                    className={`inline-block h-5 w-5 transform rounded-full bg-white shadow transition ${
-                      formState.registrationOpen ? 'translate-x-6' : 'translate-x-1'
-                    }`}
-                  />
-                </button>
-                <span className="text-[14px] font-semibold text-[#1a1236]">
-                  {formState.registrationOpen ? 'Open (Accepting entries)' : 'Closed (Paused)'}
-                </span>
-              </div>
-            </div>
-          </div>
-
-          <div>
-            <label htmlFor="adm-closed-msg" className="mb-1.5 block text-[14px] font-semibold text-[#1a1236]">
-              Closed Message *
-            </label>
-            <textarea
-              id="adm-closed-msg"
-              rows={2}
-              maxLength={300}
-              value={formState.closedMessage}
-              onChange={(e) => setFormState((p) => ({ ...p, closedMessage: e.target.value }))}
-              className="w-full rounded-lg border border-[#cfc4e2] bg-white px-3 py-2.5 text-[14.5px] text-[#1a1236] outline-none focus:border-[#3b0f8c] focus:ring-2 focus:ring-[#3b0f8c]/20"
-            />
-            {formErrors.closedMessage && (
-              <p className="m-0 mt-1 text-[12.5px] font-medium text-[#b91c1c]">{formErrors.closedMessage}</p>
-            )}
           </div>
 
           <button
@@ -728,8 +856,10 @@ function AdminDashboard({
           </button>
         </form>
       </section>
+      )}
 
-      {/* Event Data Export Card (On-Demand CSV by Event & Date or All Events) */}
+      {/* Tab 3: Event Data Export Card (On-Demand CSV by Event & Date or All Events) */}
+      {activeTab === 'export' && (
       <section className="rounded-xl border border-[#dfd6ec] bg-white p-5 shadow-[0_4px_18px_rgba(36,7,91,0.06)] sm:p-6">
         <h3 className="font-display m-0 border-b border-[#ece5f5] pb-3 text-[17.5px] font-bold text-[#3b0f8c]">
           Select Event &amp; Download CSV
@@ -921,15 +1051,44 @@ function AdminDashboard({
           </div>
         )}
       </section>
+      )}
 
-      {/* Indexed Exact-Match Search Card (max 20 Reads) */}
+      {/* Tab 4: Indexed Exact-Match Search Card (max 20 Reads) */}
+      {activeTab === 'search' && (
       <section className="rounded-xl border border-[#dfd6ec] bg-white p-5 shadow-[0_4px_18px_rgba(36,7,91,0.06)] sm:p-6">
         <h3 className="font-display m-0 border-b border-[#ece5f5] pb-3 text-[17.5px] font-bold text-[#3b0f8c]">
-          Search Registration (Selected Event)
+          Search Registration
         </h3>
         <p className="mt-2 mb-4 text-[13.5px] text-[#54466c]">
           Exact search uses Firestore indexing (1 Read for 0 or 1 match, maximum 20 results).
         </p>
+
+        <div className="mb-4">
+          <label htmlFor="adm-search-event" className="mb-1.5 block text-[13.5px] font-semibold text-[#1a1236]">
+            Event &amp; Date
+          </label>
+          <select
+            id="adm-search-event"
+            value={selectedEvent?.eventKey || ''}
+            onChange={(e) => {
+              setSelectedEventKey(e.target.value);
+              setSearchResults(null);
+              setSearchError('');
+              setExpandedRowId(null);
+              setConfirmExportAll(false);
+            }}
+            className="min-h-[44px] w-full rounded-lg border border-[#cfc4e2] bg-white px-3 text-[14.5px] text-[#1a1236] outline-none focus:border-[#3b0f8c] focus:ring-2 focus:ring-[#3b0f8c]/20"
+          >
+            {eventOptions.map((ev) => {
+              const evOpen = isActiveEventCurrentlyOpen(ev, nowMs);
+              return (
+                <option key={ev.eventKey} value={ev.eventKey}>
+                  {ev.eventName} — {ev.eventDate} [{evOpen ? 'Open' : 'Closed'}]
+                </option>
+              );
+            })}
+          </select>
+        </div>
 
         <form onSubmit={handleSearch} className="grid grid-cols-1 gap-3 sm:grid-cols-[170px_1fr_auto]">
           <select
@@ -1024,6 +1183,41 @@ function AdminDashboard({
           </div>
         )}
       </section>
+      )}
+
+      {/* Fixed Bottom Navigation Bar (4 Tabs) */}
+      <nav
+        aria-label="Admin sections"
+        className="no-print fixed inset-x-0 bottom-0 z-40 border-t border-[#dfd6ec] bg-white/95 pb-[env(safe-area-inset-bottom)] shadow-[0_-6px_24px_rgba(26,18,54,0.08)] backdrop-blur-md"
+      >
+        <div className="mx-auto grid max-w-[780px] grid-cols-4">
+          {ADMIN_TABS.map(({ id, label, Icon }) => {
+            const isActive = activeTab === id;
+            return (
+              <button
+                key={id}
+                type="button"
+                onClick={() => switchTab(id)}
+                aria-current={isActive ? 'page' : undefined}
+                className={`relative flex min-h-[60px] cursor-pointer flex-col items-center justify-center gap-1 px-1 py-2 text-[12px] transition focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#3b0f8c] ${
+                  isActive
+                    ? 'font-bold text-[#3b0f8c]'
+                    : 'font-medium text-[#6b5d82] hover:bg-[#f8f5fe]/80 hover:text-[#3b0f8c]'
+                }`}
+              >
+                <span
+                  aria-hidden="true"
+                  className={`absolute inset-x-4 top-0 h-[3px] rounded-b-full transition ${
+                    isActive ? 'bg-[#3b0f8c]' : 'bg-transparent'
+                  }`}
+                />
+                <Icon className={`h-5 w-5 ${isActive ? 'stroke-[2.3]' : 'stroke-[1.9]'}`} aria-hidden="true" />
+                <span className="leading-none">{label}</span>
+              </button>
+            );
+          })}
+        </div>
+      </nav>
     </div>
   );
 }

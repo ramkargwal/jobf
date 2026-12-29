@@ -59,8 +59,7 @@ A mobile-first online candidate registration portal built with **React + Vite + 
 ## Project Structure
 ```text
 ├── .github/workflows/
-│   ├── deploy.yml                       # GitHub Pages CI/CD (npm install --legacy-peer-deps)
-│   └── auto-close.yml                   # Optional fallback IST auto-close workflow
+│   └── deploy.yml                       # GitHub Pages CI/CD (npm install --legacy-peer-deps)
 ├── event/
 │   └── eventConfig.ts                   # Default fallback event config & HTML preview metadata
 ├── firebase-applet-config.json          # Firebase web app configuration
