@@ -26,6 +26,7 @@ import {
   signOutAdmin,
   subscribeAdminAuth,
 } from '../services/firebaseAdmin';
+import { buildEventKey } from '../services/firebaseRegistrationLogic';
 import {
   ActiveEventState,
   AdminEventListItem,
@@ -40,6 +41,7 @@ import {
   mergeEventsForDropdown,
   validateAdminSettingsInput,
 } from '../utils/adminLogic';
+import { parseAutoCloseDateTimeIST } from '../utils/autoClose';
 import { downloadRegistrationSlipPng } from '../utils/slipImage';
 import { AdminLogin } from './AdminLogin';
 
@@ -228,12 +230,27 @@ function AdminDashboard({
     setFormErrors({});
     setSaving(true);
     try {
-      await saveAdminEventSettings(validation.normalized);
+      const eventChanged = validation.normalized.eventKey !== activeEvent.eventKey;
+      const previousStored = eventChanged
+        ? storedEvents.find((ev) => ev.eventKey === activeEvent.eventKey)
+        : undefined;
+      await saveAdminEventSettings({
+        ...validation.normalized,
+        previousEventToClose:
+          previousStored && previousStored.registrationOpen
+            ? {
+                eventKey: previousStored.eventKey,
+                eventName: previousStored.eventName,
+                eventDate: previousStored.eventDate,
+                regPrefix: previousStored.regPrefix || 'R',
+                autoCloseAtMs: previousStored.autoCloseAtMs,
+              }
+            : undefined,
+      });
       const nextActive: ActiveEventState = {
         ...validation.normalized,
         source: 'firebase',
       };
-      const eventChanged = nextActive.eventKey !== activeEvent.eventKey;
       onSettingsSaved(nextActive);
       setSelectedEventKey(nextActive.eventKey);
       setSaveNotice({
@@ -253,24 +270,51 @@ function AdminDashboard({
     }
   };
 
-  const handleLoadSelectedIntoEditor = () => {
-    if (!selectedEvent) return;
+  const loadEventIntoEditor = (ev: AdminEventListItem) => {
+    setSelectedEventKey(ev.eventKey);
     setFormState({
       instituteName: activeEvent.instituteName,
-      eventName: selectedEvent.eventName,
-      eventDate: selectedEvent.eventDate,
-      regPrefix: selectedEvent.regPrefix || 'R',
-      registrationOpen: selectedEvent.registrationOpen,
-      autoCloseInputIST: epochMsToISTInputValue(selectedEvent.autoCloseAtMs),
+      eventName: ev.eventName,
+      eventDate: ev.eventDate,
+      regPrefix: ev.regPrefix || 'R',
+      registrationOpen: ev.registrationOpen,
+      autoCloseInputIST: epochMsToISTInputValue(ev.autoCloseAtMs),
       closedMessage: activeEvent.closedMessage,
     });
     setFormErrors({});
     setSaveNotice({
       tone: 'success',
-      text: `Loaded "${selectedEvent.eventName} (${selectedEvent.eventDate})" into the editor. Press Save Settings to make it live.`,
+      text: `Loaded "${ev.eventName} (${ev.eventDate})" into the editor. Adjust open/close or time and press Save Settings to make it live.`,
     });
-    switchTab('settings');
   };
+
+  const editorEventKey =
+    formState.eventName.trim() && formState.eventDate.trim()
+      ? buildEventKey(formState.eventName, formState.eventDate)
+      : '';
+  const matchedEditorEvent = eventOptions.find((ev) => ev.eventKey === editorEventKey);
+  const matchedEditorEventKey = matchedEditorEvent ? matchedEditorEvent.eventKey : '';
+
+  const isSettingsDirty =
+    formState.instituteName.trim() !== activeEvent.instituteName.trim() ||
+    formState.eventName.trim() !== activeEvent.eventName.trim() ||
+    formState.eventDate.trim() !== activeEvent.eventDate.trim() ||
+    formState.regPrefix.trim().toUpperCase() !== (activeEvent.regPrefix || 'R').toUpperCase() ||
+    formState.registrationOpen !== activeEvent.registrationOpen ||
+    formState.autoCloseInputIST.trim() !== epochMsToISTInputValue(activeEvent.autoCloseAtMs) ||
+    formState.closedMessage.trim() !== activeEvent.closedMessage.trim();
+
+  const isPrefixChangedOnExistingEvent =
+    Boolean(matchedEditorEvent) &&
+    formState.regPrefix.trim().toUpperCase() !== (matchedEditorEvent?.regPrefix || 'R').toUpperCase();
+
+  const parsedEditorAutoCloseMs = formState.autoCloseInputIST.trim()
+    ? parseAutoCloseDateTimeIST(formState.autoCloseInputIST.trim())
+    : null;
+  const isAutoCloseInPast =
+    formState.registrationOpen &&
+    parsedEditorAutoCloseMs !== null &&
+    parsedEditorAutoCloseMs <= nowMs;
 
   const handleExportSingle = async () => {
     if (exportingMode || !selectedEvent) return;
@@ -689,6 +733,45 @@ function AdminDashboard({
         )}
 
         <form onSubmit={handleSaveSettings} className="space-y-4" noValidate>
+          {/* Saved Events Selector (0 extra Firestore Reads) */}
+          <div className="rounded-lg border border-[#d6c9ea] bg-[#f6f2fd] p-3.5 sm:p-4">
+            <label htmlFor="adm-settings-event" className="mb-1.5 block text-[14px] font-semibold text-[#3b0f8c]">
+              Select Saved Event (Switch / Re-open)
+            </label>
+            <select
+              id="adm-settings-event"
+              value={matchedEditorEventKey}
+              onChange={(e) => {
+                const chosen = eventOptions.find((ev) => ev.eventKey === e.target.value);
+                if (chosen) {
+                  loadEventIntoEditor(chosen);
+                }
+              }}
+              className="min-h-[44px] w-full rounded-lg border border-[#cfc4e2] bg-white px-3 text-[14.5px] text-[#1a1236] outline-none focus:border-[#3b0f8c] focus:ring-2 focus:ring-[#3b0f8c]/20"
+            >
+              {!matchedEditorEventKey && (
+                <option value="">— New Event (unsaved) —</option>
+              )}
+              {eventOptions.map((ev) => {
+                const evOpen = isActiveEventCurrentlyOpen(ev, nowMs);
+                const isLive = ev.eventKey === activeEvent.eventKey;
+                return (
+                  <option key={ev.eventKey} value={ev.eventKey}>
+                    {ev.eventName} — {ev.eventDate} [{evOpen ? 'Open' : 'Closed'}]
+                    {isLive ? ' (Active)' : ''}
+                  </option>
+                );
+              })}
+            </select>
+            {eventsError ? (
+              <p className="m-0 mt-1.5 text-[12.5px] font-medium text-[#92400e]">{eventsError}</p>
+            ) : (
+              <p className="m-0 mt-1.5 text-[12.5px] text-[#54466c]">
+                Pick any created event to load its details, toggle Open/Closed, and press <strong>Save Settings</strong>. Or change Name/Date below to create a new event.
+              </p>
+            )}
+          </div>
+
           <div className="space-y-4 rounded-lg border border-[#e3dbf0] bg-[#faf8fd] p-3.5 sm:p-4">
             <div>
               <span className="mb-1.5 block text-[14px] font-semibold text-[#1a1236]">
@@ -816,6 +899,15 @@ function AdminDashboard({
               {formErrors.regPrefix && (
                 <p className="m-0 mt-1 text-[12.5px] font-medium text-[#b91c1c]">{formErrors.regPrefix}</p>
               )}
+              {isPrefixChangedOnExistingEvent ? (
+                <p className="m-0 mt-1 text-[12px] font-medium text-[#92400e]">
+                  Warning: This event already uses prefix &ldquo;{matchedEditorEvent?.regPrefix || 'R'}&rdquo;. Changing it means new entries will use &ldquo;{formState.regPrefix || 'R'}&rdquo;.
+                </p>
+              ) : (
+                <p className="m-0 mt-1 text-[12px] text-[#6b5d82]">
+                  Avoid changing prefix after candidate entries have started.
+                </p>
+              )}
             </div>
 
             <div className="sm:col-span-2">
@@ -867,8 +959,25 @@ function AdminDashboard({
                   {formErrors.autoCloseInputIST}
                 </p>
               )}
+              {!formErrors.autoCloseInputIST && isAutoCloseInPast && (
+                <p
+                  role="alert"
+                  className="m-0 mt-1.5 rounded-md border border-[#b45309]/35 bg-[#fffbeb] px-2.5 py-1.5 text-[12.5px] font-medium text-[#92400e]"
+                >
+                  This auto-close time has already passed. Pick a future time or click Clear so the form stays open.
+                </p>
+              )}
             </div>
           </div>
+
+          {isSettingsDirty && (
+            <div
+              role="status"
+              className="rounded-lg border border-[#b45309]/35 bg-[#fffbeb] px-3.5 py-2.5 text-[13px] font-medium text-[#92400e]"
+            >
+              Unsaved changes — press <strong>Save Settings</strong> to apply these changes live.
+            </div>
+          )}
 
           <button
             type="submit"
@@ -898,59 +1007,49 @@ function AdminDashboard({
           </div>
         )}
 
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-[1fr_auto] sm:items-end">
-          <div>
-            <label htmlFor="adm-select-event" className="mb-1.5 block text-[14px] font-semibold text-[#1a1236]">
-              Event &amp; Date
-            </label>
-            <select
-              id="adm-select-event"
-              value={selectedEvent?.eventKey || ''}
-              onChange={(e) => {
-                setSelectedEventKey(e.target.value);
-                setSearchResults(null);
-                setSearchError('');
-                setExpandedRowId(null);
-                setConfirmExportAll(false);
-              }}
-              className="min-h-[44px] w-full rounded-lg border border-[#cfc4e2] bg-white px-3 text-[14.5px] text-[#1a1236] outline-none focus:border-[#3b0f8c] focus:ring-2 focus:ring-[#3b0f8c]/20"
-            >
-              {eventOptions.map((ev) => {
-                const evOpen = isActiveEventCurrentlyOpen(ev, nowMs);
-                return (
-                  <option key={ev.eventKey} value={ev.eventKey}>
-                    {ev.eventName} — {ev.eventDate} [{evOpen ? 'Open' : 'Closed'}]
-                  </option>
-                );
-              })}
-            </select>
-            {selectedEvent && (
-              <p className="m-0 mt-1.5 text-[12.5px] text-[#6b5d82]">
-                Prefix: <strong className="text-[#1a1236]">{selectedEvent.regPrefix || 'R'}</strong>
-                <span aria-hidden="true"> · </span>
-                Status:{' '}
-                <strong
-                  className={
-                    isActiveEventCurrentlyOpen(selectedEvent, nowMs)
-                      ? 'text-[#15803d]'
-                      : 'text-[#991b1b]'
-                  }
-                >
-                  {isActiveEventCurrentlyOpen(selectedEvent, nowMs) ? 'Open' : 'Closed'}
-                </strong>
-                <span aria-hidden="true"> · </span>
-                {formatRemainingTime(nowMs, selectedEvent.autoCloseAtMs)}
-              </p>
-            )}
-          </div>
-
-          <button
-            type="button"
-            onClick={handleLoadSelectedIntoEditor}
-            className="min-h-[44px] cursor-pointer whitespace-nowrap rounded-lg border border-[#cfc4e2] bg-[#f8f5fe] px-4 text-[13.5px] font-semibold text-[#3b0f8c] transition hover:bg-[#efe7ff]"
+        <div>
+          <label htmlFor="adm-select-event" className="mb-1.5 block text-[14px] font-semibold text-[#1a1236]">
+            Event &amp; Date
+          </label>
+          <select
+            id="adm-select-event"
+            value={selectedEvent?.eventKey || ''}
+            onChange={(e) => {
+              setSelectedEventKey(e.target.value);
+              setSearchResults(null);
+              setSearchError('');
+              setExpandedRowId(null);
+              setConfirmExportAll(false);
+            }}
+            className="min-h-[44px] w-full rounded-lg border border-[#cfc4e2] bg-white px-3 text-[14.5px] text-[#1a1236] outline-none focus:border-[#3b0f8c] focus:ring-2 focus:ring-[#3b0f8c]/20"
           >
-            Load in Editor
-          </button>
+            {eventOptions.map((ev) => {
+              const evOpen = isActiveEventCurrentlyOpen(ev, nowMs);
+              return (
+                <option key={ev.eventKey} value={ev.eventKey}>
+                  {ev.eventName} — {ev.eventDate} [{evOpen ? 'Open' : 'Closed'}]
+                </option>
+              );
+            })}
+          </select>
+          {selectedEvent && (
+            <p className="m-0 mt-1.5 text-[12.5px] text-[#6b5d82]">
+              Prefix: <strong className="text-[#1a1236]">{selectedEvent.regPrefix || 'R'}</strong>
+              <span aria-hidden="true"> · </span>
+              Status:{' '}
+              <strong
+                className={
+                  isActiveEventCurrentlyOpen(selectedEvent, nowMs)
+                    ? 'text-[#15803d]'
+                    : 'text-[#991b1b]'
+                }
+              >
+                {isActiveEventCurrentlyOpen(selectedEvent, nowMs) ? 'Open' : 'Closed'}
+              </strong>
+              <span aria-hidden="true"> · </span>
+              {formatRemainingTime(nowMs, selectedEvent.autoCloseAtMs)}
+            </p>
+          )}
         </div>
 
         <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -1135,7 +1234,11 @@ function AdminDashboard({
             aria-label={searchMode === 'mobile' ? 'Mobile number to search' : 'Registration ID to search'}
             value={searchValue}
             onChange={(e) => setSearchValue(e.target.value)}
-            placeholder={searchMode === 'mobile' ? 'Enter 10-digit mobile number' : 'e.g. R0001'}
+            placeholder={
+              searchMode === 'mobile'
+                ? 'Enter 10-digit mobile number'
+                : `e.g. ${selectedEvent?.regPrefix || 'R'}0001`
+            }
             className="min-h-[44px] rounded-lg border border-[#cfc4e2] bg-white px-3.5 text-[14.5px] text-[#1a1236] outline-none focus:border-[#3b0f8c] focus:ring-2 focus:ring-[#3b0f8c]/20"
           />
 
@@ -1166,43 +1269,138 @@ function AdminDashboard({
                 {selectedEvent?.eventName}.
               </p>
             ) : (
-              <div className="overflow-x-auto rounded-lg border border-[#dfd6ec]">
-                <table className="w-full min-w-[680px] border-collapse text-left text-[13.5px]">
-                  <thead className="bg-[#f4effd] text-[#3b0f8c]">
-                    <tr>
-                      <th className="px-3 py-2.5 font-bold">Reg ID</th>
-                      <th className="px-3 py-2.5 font-bold">Candidate</th>
-                      <th className="px-3 py-2.5 font-bold">Father&apos;s Name</th>
-                      <th className="px-3 py-2.5 font-bold">Mobile</th>
-                      <th className="px-3 py-2.5 font-bold">Qualification</th>
-                      <th className="px-3 py-2.5 font-bold">Submitted</th>
-                      <th className="px-3 py-2.5 text-right font-bold">Actions</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-[#ece5f5] bg-white">
-                    {searchResults.map((row) => {
-                      const isExpanded = expandedRowId === row.requestId;
-                      const streamDisplay =
-                        row.streamTrade === 'Other' && row.otherDetails
-                          ? `Other (${row.otherDetails})`
-                          : row.streamTrade;
-                      return (
-                        <FragmentRow
-                          key={row.requestId}
-                          row={row}
-                          streamDisplay={streamDisplay}
-                          isExpanded={isExpanded}
-                          slipDownloading={slipDownloadingId === row.requestId}
-                          onToggleExpand={() =>
-                            setExpandedRowId(isExpanded ? null : row.requestId)
-                          }
-                          onDownloadSlip={() => void handleDownloadCandidateSlip(row)}
-                        />
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
+              <>
+                {/* Mobile Card Layout (no horizontal scroll needed) */}
+                <div className="space-y-3 sm:hidden">
+                  {searchResults.map((row) => {
+                    const isExpanded = expandedRowId === row.requestId;
+                    const streamDisplay =
+                      row.streamTrade === 'Other' && row.otherDetails
+                        ? `Other (${row.otherDetails})`
+                        : row.streamTrade;
+                    return (
+                      <article
+                        key={row.requestId}
+                        className="rounded-xl border border-[#dfd6ec] bg-[#faf8fd] p-3.5"
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <span className="inline-block rounded-md bg-[#efe7ff] px-2 py-0.5 text-[12.5px] font-extrabold text-[#3b0f8c]">
+                              {row.registrationId}
+                            </span>
+                            <h4 className="m-0 mt-1.5 text-[15px] font-bold text-[#1a1236]">
+                              {row.candidateName}
+                            </h4>
+                            <p className="m-0 text-[13px] text-[#54466c]">
+                              S/D/o {row.fatherName}
+                            </p>
+                          </div>
+                          <span className="shrink-0 text-[12.5px] font-semibold tabular-nums text-[#1a1236]">
+                            {row.mobile}
+                          </span>
+                        </div>
+                        <p className="m-0 mt-2 text-[12.5px] text-[#54466c]">
+                          {row.qualification} ({streamDisplay})
+                          {row.submittedAtText ? ` · ${row.submittedAtText}` : ''}
+                        </p>
+                        <div className="mt-3 flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => void handleDownloadCandidateSlip(row)}
+                            disabled={slipDownloadingId === row.requestId}
+                            aria-label={`Download slip for ${row.registrationId}`}
+                            className="inline-flex min-h-[36px] flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-[#cfc4e2] bg-white px-3 text-[13px] font-semibold text-[#3b0f8c] transition hover:bg-[#efe7ff] disabled:opacity-60"
+                          >
+                            <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                            <span>{slipDownloadingId === row.requestId ? '...' : 'Slip'}</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setExpandedRowId(isExpanded ? null : row.requestId)}
+                            aria-expanded={isExpanded}
+                            aria-label={`Toggle full details for ${row.registrationId}`}
+                            className="inline-flex min-h-[36px] flex-1 cursor-pointer items-center justify-center gap-1 rounded-lg border border-[#cfc4e2] bg-white px-3 text-[13px] font-semibold text-[#54466c] transition hover:bg-[#f4effd]"
+                          >
+                            <span>Details</span>
+                            {isExpanded ? (
+                              <ChevronUp className="h-3.5 w-3.5" aria-hidden="true" />
+                            ) : (
+                              <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
+                            )}
+                          </button>
+                        </div>
+                        {isExpanded && (
+                          <div className="mt-3 space-y-1.5 border-t border-[#e3dbf0] pt-2.5 text-[12.5px] text-[#54466c]">
+                            <div>
+                              <strong className="text-[#1a1236]">DOB / Gender / Category:</strong>{' '}
+                              {row.dob} · {row.gender} · {row.category}
+                            </div>
+                            <div>
+                              <strong className="text-[#1a1236]">Email:</strong> {row.email || '—'}
+                            </div>
+                            <div>
+                              <strong className="text-[#1a1236]">Experience:</strong>{' '}
+                              {row.experienceStatus}
+                              {row.experienceYears ? ` (${row.experienceYears})` : ''}
+                            </div>
+                            <div>
+                              <strong className="text-[#1a1236]">Institution:</strong>{' '}
+                              {row.institutionName} ({row.passoutYear})
+                            </div>
+                            <div>
+                              <strong className="text-[#1a1236]">State / District:</strong>{' '}
+                              {row.state}
+                              {row.district ? `, ${row.district}` : ''}
+                            </div>
+                            <div>
+                              <strong className="text-[#1a1236]">Address:</strong> {row.address}
+                            </div>
+                          </div>
+                        )}
+                      </article>
+                    );
+                  })}
+                </div>
+
+                {/* Desktop / Tablet Table Layout */}
+                <div className="hidden overflow-x-auto rounded-lg border border-[#dfd6ec] sm:block">
+                  <table className="w-full min-w-[680px] border-collapse text-left text-[13.5px]">
+                    <thead className="bg-[#f4effd] text-[#3b0f8c]">
+                      <tr>
+                        <th className="px-3 py-2.5 font-bold">Reg ID</th>
+                        <th className="px-3 py-2.5 font-bold">Candidate</th>
+                        <th className="px-3 py-2.5 font-bold">Father&apos;s Name</th>
+                        <th className="px-3 py-2.5 font-bold">Mobile</th>
+                        <th className="px-3 py-2.5 font-bold">Qualification</th>
+                        <th className="px-3 py-2.5 font-bold">Submitted</th>
+                        <th className="px-3 py-2.5 text-right font-bold">Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[#ece5f5] bg-white">
+                      {searchResults.map((row) => {
+                        const isExpanded = expandedRowId === row.requestId;
+                        const streamDisplay =
+                          row.streamTrade === 'Other' && row.otherDetails
+                            ? `Other (${row.otherDetails})`
+                            : row.streamTrade;
+                        return (
+                          <FragmentRow
+                            key={row.requestId}
+                            row={row}
+                            streamDisplay={streamDisplay}
+                            isExpanded={isExpanded}
+                            slipDownloading={slipDownloadingId === row.requestId}
+                            onToggleExpand={() =>
+                              setExpandedRowId(isExpanded ? null : row.requestId)
+                            }
+                            onDownloadSlip={() => void handleDownloadCandidateSlip(row)}
+                          />
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              </>
             )}
           </div>
         )}
@@ -1235,7 +1433,15 @@ function AdminDashboard({
                     isActive ? 'bg-[#3b0f8c]' : 'bg-transparent'
                   }`}
                 />
-                <Icon className={`h-5 w-5 ${isActive ? 'stroke-[2.3]' : 'stroke-[1.9]'}`} aria-hidden="true" />
+                <span className="relative inline-flex">
+                  <Icon className={`h-5 w-5 ${isActive ? 'stroke-[2.3]' : 'stroke-[1.9]'}`} aria-hidden="true" />
+                  {id === 'settings' && isSettingsDirty && (
+                    <span
+                      aria-label="Unsaved settings changes"
+                      className="absolute -top-0.5 -right-1 h-2 w-2 rounded-full bg-[#d97706] ring-2 ring-white"
+                    />
+                  )}
+                </span>
                 <span className="leading-none">{label}</span>
               </button>
             );

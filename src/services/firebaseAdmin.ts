@@ -218,6 +218,8 @@ export async function fetchEventsList(): Promise<AdminEventListItem[]> {
 
 /**
  * Atomically saves both /settings/activeEvent and /events/{eventKey} (2 Writes total).
+ * When switching away from an open previous event, also marks it registrationOpen: false
+ * inside the same batch so dropdowns never show two events as [Open].
  */
 export async function saveAdminEventSettings(params: {
   instituteName: string;
@@ -228,6 +230,13 @@ export async function saveAdminEventSettings(params: {
   registrationOpen: boolean;
   autoCloseAtMs: number | null;
   closedMessage: string;
+  previousEventToClose?: {
+    eventKey: string;
+    eventName: string;
+    eventDate: string;
+    regPrefix: string;
+    autoCloseAtMs: number | null;
+  };
 }): Promise<void> {
   const batch = writeBatch(db);
   const activeRef = doc(db, 'settings', 'activeEvent');
@@ -256,6 +265,19 @@ export async function saveAdminEventSettings(params: {
     autoCloseAt: autoCloseTs,
     updatedAt: now,
   });
+
+  const prev = params.previousEventToClose;
+  if (prev && prev.eventKey && prev.eventKey !== params.eventKey) {
+    const prevRef = doc(db, 'events', prev.eventKey);
+    batch.set(prevRef, {
+      eventName: prev.eventName,
+      eventDate: prev.eventDate,
+      regPrefix: prev.regPrefix,
+      registrationOpen: false,
+      autoCloseAt: prev.autoCloseAtMs !== null ? Timestamp.fromMillis(prev.autoCloseAtMs) : null,
+      updatedAt: now,
+    });
+  }
 
   try {
     await batch.commit();
