@@ -1,6 +1,7 @@
 import {
   User,
   onAuthStateChanged,
+  sendPasswordResetEmail,
   signInWithEmailAndPassword,
   signOut,
 } from 'firebase/auth';
@@ -137,6 +138,10 @@ export async function signInAdmin(email: string, password: string): Promise<User
 
 export async function signOutAdmin(): Promise<void> {
   await signOut(auth);
+}
+
+export async function sendAdminPasswordReset(email: string): Promise<void> {
+  await sendPasswordResetEmail(auth, email.trim());
 }
 
 export interface EventCounterStats {
@@ -394,21 +399,32 @@ export async function downloadSingleEventCsv(
   return { count: rows.length, rows };
 }
 
+export function exportCachedAllEventsCsv(rows: AdminRegistrationRecord[]): void {
+  const csv = buildRegistrationsCsv(rows, { includeEventMeta: true });
+  triggerCsvDownload(csv, buildCsvFilename({ isAllEvents: true }));
+}
+
 /**
  * Exports registrations across all listed events sequentially into one CSV file.
+ * Returns combined and per-event rows so AdminPanel can cache them (0 Reads on re-download).
  */
 export async function downloadAllEventsCsv(
   events: Array<Pick<AdminEventListItem, 'eventKey' | 'eventName' | 'eventDate'>>,
-): Promise<number> {
+): Promise<{
+  count: number;
+  rows: AdminRegistrationRecord[];
+  byEvent: Record<string, AdminRegistrationRecord[]>;
+}> {
   const allRows: AdminRegistrationRecord[] = [];
+  const byEvent: Record<string, AdminRegistrationRecord[]> = {};
   for (const ev of events) {
     const rows = await fetchEventRegistrationRows(
       ev,
       `Unable to export registrations for ${ev.eventName}.`,
     );
+    byEvent[ev.eventKey] = rows;
     allRows.push(...rows);
   }
-  const csv = buildRegistrationsCsv(allRows, { includeEventMeta: true });
-  triggerCsvDownload(csv, buildCsvFilename({ isAllEvents: true }));
-  return allRows.length;
+  exportCachedAllEventsCsv(allRows);
+  return { count: allRows.length, rows: allRows, byEvent };
 }

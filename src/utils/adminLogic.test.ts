@@ -7,6 +7,7 @@ import {
   buildRegistrationsCsv,
   epochMsToISTInputValue,
   escapeCsvCell,
+  formatEventStatusCaption,
   formatISTDisplay,
   formatRemainingTime,
   isActiveEventCurrentlyOpen,
@@ -44,11 +45,29 @@ test('epochMsToISTInputValue and formatISTDisplay convert UTC timestamps accurat
   assert.equal(formatISTDisplay(null), 'Not set');
 });
 
-test('formatRemainingTime and isActiveEventCurrentlyOpen handle open, expired, and null states', () => {
+test('formatRemainingTime, formatEventStatusCaption, and isActiveEventCurrentlyOpen handle open, expired, closed, and null states', () => {
   const closeMs = Date.UTC(2026, 11, 31, 12, 30, 0, 0);
-  assert.equal(formatRemainingTime(closeMs - (2 * 24 * 60 + 3 * 60 + 15) * 60000, closeMs), '2d 3h 15m left');
+  const openBeforeMs = closeMs - (2 * 24 * 60 + 3 * 60 + 15) * 60000;
+  assert.equal(formatRemainingTime(openBeforeMs, closeMs), '2d 3h 15m left');
   assert.equal(formatRemainingTime(closeMs + 1000, closeMs), 'Closed (timer expired)');
   assert.equal(formatRemainingTime(closeMs, null), 'No auto-close timer');
+
+  assert.equal(
+    formatEventStatusCaption({ registrationOpen: false, autoCloseAtMs: closeMs }, openBeforeMs),
+    'Closed manually',
+  );
+  assert.equal(
+    formatEventStatusCaption({ registrationOpen: false, autoCloseAtMs: null }, openBeforeMs),
+    'Closed manually',
+  );
+  assert.equal(
+    formatEventStatusCaption({ registrationOpen: true, autoCloseAtMs: closeMs }, openBeforeMs),
+    '2d 3h 15m left',
+  );
+  assert.equal(
+    formatEventStatusCaption({ registrationOpen: true, autoCloseAtMs: closeMs }, closeMs + 1000),
+    'Closed (timer expired)',
+  );
 
   assert.equal(isActiveEventCurrentlyOpen({ registrationOpen: true, autoCloseAtMs: closeMs }, closeMs - 1000), true);
   assert.equal(isActiveEventCurrentlyOpen({ registrationOpen: true, autoCloseAtMs: closeMs }, closeMs), false);

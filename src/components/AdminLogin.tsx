@@ -1,6 +1,6 @@
 import { FormEvent, useState } from 'react';
 import { ArrowLeft, Eye, EyeOff, Lock } from 'lucide-react';
-import { signInAdmin } from '../services/firebaseAdmin';
+import { sendAdminPasswordReset, signInAdmin } from '../services/firebaseAdmin';
 import { mapAdminAuthErrorMessage } from '../utils/adminLogic';
 
 interface AdminLoginProps {
@@ -12,16 +12,20 @@ export function AdminLogin({ onBack }: AdminLoginProps) {
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [resetting, setResetting] = useState(false);
   const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
-    if (loading) return;
+    if (loading || resetting) return;
     if (!email.trim() || !password) {
+      setNotice('');
       setError('Please enter both your email address and password.');
       return;
     }
     setError('');
+    setNotice('');
     setLoading(true);
     try {
       await signInAdmin(email, password);
@@ -32,14 +36,41 @@ export function AdminLogin({ onBack }: AdminLoginProps) {
     }
   };
 
+  const handleForgotPassword = async () => {
+    if (loading || resetting) return;
+    const trimmed = email.trim();
+    if (!trimmed) {
+      setNotice('');
+      setError('Enter your Email ID above first, then click Forgot Password.');
+      return;
+    }
+    setError('');
+    setNotice('');
+    setResetting(true);
+    try {
+      await sendAdminPasswordReset(trimmed);
+      setNotice('If an account exists for this email, a password reset link has been sent.');
+    } catch (err) {
+      setError(mapAdminAuthErrorMessage(err));
+    } finally {
+      setResetting(false);
+    }
+  };
+
   return (
-    <section
-      aria-labelledby="admin-login-heading"
-      data-testid="admin-login-screen"
-      className="mx-auto max-w-[440px] rounded-2xl border border-[#dfd6ec] bg-white p-6 shadow-[0_8px_28px_rgba(36,7,91,0.08)] sm:p-8"
-    >
+    <div className="flex min-h-[calc(100vh-4rem)] items-center justify-center py-4">
+      <section
+        aria-labelledby="admin-login-heading"
+        data-testid="admin-login-screen"
+        className="w-full max-w-[440px] overflow-hidden rounded-2xl border border-[#dfd6ec] bg-white shadow-[0_12px_36px_rgba(36,7,91,0.10)]"
+      >
+        <div
+          aria-hidden="true"
+          className="h-[4px] w-full bg-gradient-to-r from-[#081f4f] via-[#2b2278] to-[#651c98]"
+        />
+        <div className="p-6 sm:p-8">
       <div className="mb-6 text-center">
-        <div className="mx-auto mb-3.5 flex h-12 w-12 items-center justify-center rounded-full bg-[#f4effd] text-[#3b0f8c]">
+        <div className="mx-auto mb-3.5 flex h-13 w-13 items-center justify-center rounded-2xl bg-gradient-to-br from-[#2b2278] to-[#651c98] text-white shadow-[0_8px_20px_rgba(43,34,120,0.28)]">
           <Lock className="h-6 w-6" aria-hidden="true" />
         </div>
         <h2
@@ -62,6 +93,15 @@ export function AdminLogin({ onBack }: AdminLoginProps) {
         </div>
       )}
 
+      {notice && (
+        <div
+          role="status"
+          className="mb-4 rounded-lg border border-[#0f8f3a]/35 bg-[#ecfdf5] px-3.5 py-2.5 text-[13.5px] font-medium text-[#0c4f24]"
+        >
+          {notice}
+        </div>
+      )}
+
       <form onSubmit={handleSubmit} className="space-y-4" noValidate>
         <div>
           <label
@@ -75,29 +115,47 @@ export function AdminLogin({ onBack }: AdminLoginProps) {
             type="email"
             autoComplete="email"
             value={email}
-            onChange={(e) => setEmail(e.target.value)}
+            onChange={(e) => {
+              setEmail(e.target.value);
+              if (error) setError('');
+              if (notice) setNotice('');
+            }}
             placeholder="admin@example.com"
-            disabled={loading}
+            disabled={loading || resetting}
             className="min-h-[46px] w-full rounded-lg border border-[#cfc4e2] bg-white px-3.5 text-[15px] text-[#1a1236] outline-none transition focus:border-[#3b0f8c] focus:ring-2 focus:ring-[#3b0f8c]/20"
           />
         </div>
 
         <div>
-          <label
-            htmlFor="admin-password"
-            className="mb-1.5 block text-[14px] font-semibold text-[#1a1236]"
-          >
-            Password
-          </label>
+          <div className="mb-1.5 flex items-center justify-between gap-2">
+            <label
+              htmlFor="admin-password"
+              className="block text-[14px] font-semibold text-[#1a1236]"
+            >
+              Password
+            </label>
+            <button
+              type="button"
+              onClick={() => void handleForgotPassword()}
+              disabled={loading || resetting}
+              className="cursor-pointer border-0 bg-transparent p-0 text-[12.5px] font-semibold text-[#3b0f8c] underline-offset-2 hover:underline disabled:cursor-not-allowed disabled:opacity-60"
+            >
+              {resetting ? 'Sending...' : 'Forgot Password?'}
+            </button>
+          </div>
           <div className="relative">
             <input
               id="admin-password"
               type={showPassword ? 'text' : 'password'}
               autoComplete="current-password"
               value={password}
-              onChange={(e) => setPassword(e.target.value)}
+              onChange={(e) => {
+                setPassword(e.target.value);
+                if (error) setError('');
+                if (notice) setNotice('');
+              }}
               placeholder="Enter password"
-              disabled={loading}
+              disabled={loading || resetting}
               className="min-h-[46px] w-full rounded-lg border border-[#cfc4e2] bg-white pr-11 pl-3.5 text-[15px] text-[#1a1236] outline-none transition focus:border-[#3b0f8c] focus:ring-2 focus:ring-[#3b0f8c]/20"
             />
             <button
@@ -117,7 +175,7 @@ export function AdminLogin({ onBack }: AdminLoginProps) {
 
         <button
           type="submit"
-          disabled={loading}
+          disabled={loading || resetting}
           className="inline-flex min-h-[48px] w-full cursor-pointer items-center justify-center rounded-lg bg-gradient-to-r from-[#3b0f8c] to-[#5517a6] px-4 py-3 text-[15.5px] font-bold text-white shadow-[0_4px_14px_rgba(59,15,140,0.25)] transition hover:from-[#2c0a6e] hover:to-[#431088] disabled:cursor-not-allowed disabled:opacity-70"
         >
           {loading ? 'Signing in...' : 'Login'}
@@ -134,6 +192,8 @@ export function AdminLogin({ onBack }: AdminLoginProps) {
           <span>Back to Registration Form</span>
         </button>
       </div>
-    </section>
+        </div>
+      </section>
+    </div>
   );
 }

@@ -169,6 +169,18 @@ export function formatRemainingTime(nowMs: number, autoCloseAtMs: number | null 
 }
 
 /**
+ * Returns the status caption shown under Open/Closed badges.
+ * Prevents showing a misleading countdown (e.g. "12h 42m left") when manually paused.
+ */
+export function formatEventStatusCaption(
+  event: Pick<ActiveEventState, 'registrationOpen' | 'autoCloseAtMs'>,
+  nowMs: number,
+): string {
+  if (!event.registrationOpen) return 'Closed manually';
+  return formatRemainingTime(nowMs, event.autoCloseAtMs);
+}
+
+/**
  * Evaluates whether an active event is currently accepting candidate submissions.
  */
 export function isActiveEventCurrentlyOpen(
