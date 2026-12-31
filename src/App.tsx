@@ -1,13 +1,13 @@
 import { Calendar, RefreshCw, WifiOff } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
-import { AdminPortal } from './components/AdminPanel';
+import { Suspense, lazy, useEffect, useRef, useState } from 'react';
+import { AdminErrorBoundary } from './components/AdminErrorBoundary';
 import { ConfirmationSlip } from './components/ConfirmationSlip';
 import { DuplicateRegistrationModal } from './components/DuplicateRegistrationModal';
 import { RegistrationClosed } from './components/RegistrationClosed';
 import { RegistrationForm } from './components/RegistrationForm';
 import { WelcomeLoader } from './components/WelcomeLoader';
 import { EVENT_CONFIG, formatEventDocumentTitle, isLongEventTitle } from '../event/eventConfig';
-import { fetchActiveEventSettings } from './services/firebaseAdmin';
+import { fetchActiveEventSettings } from './services/firebaseEventSettings';
 import { submitRegistrationToFirebase } from './services/firebaseRegistration';
 import {
   ActiveEventState,
@@ -59,6 +59,10 @@ import {
   toTitleCase,
   validateFormData,
 } from './utils/registrationLogic';
+
+const loadAdminPortalModule = () =>
+  import('./components/AdminPanel').then((module) => ({ default: module.AdminPortal }));
+const LazyAdminPortal = lazy(loadAdminPortalModule);
 
 // =====================================================================
 // मुख्य ऐप कंट्रोलर (src/App.tsx)
@@ -165,6 +169,7 @@ export default function App() {
   const [eventLoadError, setEventLoadError] = useState(false);
   const [eventReloadKey, setEventReloadKey] = useState(0);
   const [showAdmin, setShowAdmin] = useState(false);
+  const [adminRetryKey, setAdminRetryKey] = useState(0);
   // ड्राफ़्ट लोड eventLoading पूरा होने के बाद सक्रिय इवेंट के नाम/तारीख़ से किया जाता है
   const [formData, setFormData] = useState<RegistrationFormData>(() => createEmptyFormData());
   const [errors, setErrors] = useState<FormErrors>({});
@@ -871,11 +876,28 @@ export default function App() {
 
         {/* मुख्य स्क्रीन स्विच: 5-टैप एडमिन पैनल, स्लिप, बंद कार्ड, या रजिस्ट्रेशन फ़ॉर्म */}
         {showAdmin ? (
-          <AdminPortal
-            activeEvent={activeEvent}
+          <AdminErrorBoundary
+            key={adminRetryKey}
             onBack={() => setShowAdmin(false)}
-            onSettingsSaved={handleAdminSettingsSaved}
-          />
+            onRetry={() => setAdminRetryKey((prev) => prev + 1)}
+          >
+            <Suspense
+              fallback={
+                <section
+                  aria-live="polite"
+                  className="mx-auto max-w-[440px] rounded-2xl border border-[#dfd6ec] bg-white p-8 text-center text-[15px] font-medium text-[#54466c] shadow-[0_8px_28px_rgba(36,7,91,0.08)]"
+                >
+                  Loading Admin Panel...
+                </section>
+              }
+            >
+              <LazyAdminPortal
+                activeEvent={activeEvent}
+                onBack={() => setShowAdmin(false)}
+                onSettingsSaved={handleAdminSettingsSaved}
+              />
+            </Suspense>
+          </AdminErrorBoundary>
         ) : slipResult ? (
           <ConfirmationSlip
             result={slipResult}

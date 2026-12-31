@@ -8,6 +8,7 @@ import {
   Clock,
   Copy,
   Download,
+  ExternalLink,
   LayoutDashboard,
   LogOut,
   RefreshCw,
@@ -16,6 +17,7 @@ import {
   Search,
   Settings,
 } from 'lucide-react';
+import firebaseConfig from '../../firebase-applet-config.json';
 import {
   downloadAllEventsCsv,
   downloadSingleEventCsv,
@@ -52,6 +54,10 @@ interface AdminPortalProps {
   onBack: () => void;
   onSettingsSaved: (nextEvent: ActiveEventState) => void;
 }
+
+const FIREBASE_USAGE_URL = `https://console.firebase.google.com/project/${encodeURIComponent(
+  firebaseConfig.projectId,
+)}/firestore/databases/${encodeURIComponent(firebaseConfig.firestoreDatabaseId)}/usage`;
 
 export function AdminPortal({ activeEvent, onBack, onSettingsSaved }: AdminPortalProps) {
   const [authUser, setAuthUser] = useState<User | null>(null);
@@ -830,6 +836,19 @@ function AdminDashboard({
               <span>{loggingOut ? 'Signing out...' : 'Logout'}</span>
             </button>
           </div>
+
+          <a
+            href={FIREBASE_USAGE_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="flex min-h-[44px] w-full items-center justify-between gap-3 rounded-2xl border border-[#dfd6ec] bg-white px-4 py-2.5 text-[13px] font-semibold text-[#3b0f8c] shadow-[0_4px_14px_rgba(36,7,91,0.05)] transition hover:border-[#cfc4e2] hover:bg-[#f8f5fe] sm:text-[13.5px]"
+          >
+            <span className="truncate">Firebase Usage (Reads / Writes / Limits)</span>
+            <span className="inline-flex shrink-0 items-center gap-1 text-[12px] font-medium text-[#6b5d82]">
+              <span>Open Console</span>
+              <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+            </span>
+          </a>
         </div>
       )}
 

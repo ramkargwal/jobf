@@ -18,9 +18,9 @@ import {
   where,
   writeBatch,
 } from 'firebase/firestore';
-import { auth, db, handleFirestoreError, OperationType } from '../firebase';
+import { db, handleFirestoreError, OperationType } from '../firebase';
+import { auth } from '../firebaseAuth';
 import {
-  ActiveEventState,
   AdminEventListItem,
   AdminRegistrationRecord,
   buildCsvFilename,
@@ -86,46 +86,7 @@ function mapRegistrationDoc(
   };
 }
 
-/**
- * Single 1-read fetch of the live event configuration at /settings/activeEvent.
- * Returns null if the admin has not saved dynamic settings yet (fallback to eventConfig.ts).
- */
-export async function fetchActiveEventSettings(): Promise<ActiveEventState | null> {
-  try {
-    const snap = await getDoc(doc(db, 'settings', 'activeEvent'));
-    if (!snap.exists()) return null;
-    const data = snap.data();
-    if (
-      !data ||
-      typeof data.eventName !== 'string' ||
-      !data.eventName.trim() ||
-      typeof data.eventDate !== 'string' ||
-      !data.eventDate.trim() ||
-      typeof data.eventKey !== 'string' ||
-      !data.eventKey.trim()
-    ) {
-      return null;
-    }
-    const rawPrefix = typeof data.regPrefix === 'string' ? data.regPrefix.trim().toUpperCase() : 'R';
-    return {
-      instituteName: String(data.instituteName || 'Government ITI Hansi'),
-      eventName: String(data.eventName),
-      eventDate: String(data.eventDate),
-      eventKey: data.eventKey.trim(),
-      regPrefix: /^[A-Z]{1,6}$/.test(rawPrefix) ? rawPrefix : 'R',
-      registrationOpen: Boolean(data.registrationOpen),
-      autoCloseAtMs: toMillis(data.autoCloseAt),
-      closedMessage: String(
-        data.closedMessage ||
-          'Online registration for this event is now closed. Please check back for upcoming events.',
-      ),
-      source: 'firebase',
-    };
-  } catch {
-    // Gracefully fall back to static eventConfig.ts if offline or rules not yet deployed.
-    return null;
-  }
-}
+export { fetchActiveEventSettings } from './firebaseEventSettings';
 
 export function subscribeAdminAuth(callback: (user: User | null) => void): () => void {
   return onAuthStateChanged(auth, callback);

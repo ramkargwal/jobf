@@ -1,13 +1,11 @@
 import { initializeApp } from 'firebase/app';
-import { getAuth } from 'firebase/auth';
 import { getFirestore } from 'firebase/firestore';
 import firebaseConfig from '../firebase-applet-config.json';
 
-const app = initializeApp(firebaseConfig);
+export const app = initializeApp(firebaseConfig);
 
 // IMPORTANT: Always pass firestoreDatabaseId explicitly for named Enterprise databases.
 export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
-export const auth = getAuth(app);
 
 export enum OperationType {
   CREATE = 'create',
@@ -35,21 +33,46 @@ export interface FirestoreErrorInfo {
   };
 }
 
+interface MinimalAuthUser {
+  uid?: string | null;
+  email?: string | null;
+  emailVerified?: boolean | null;
+  isAnonymous?: boolean | null;
+  tenantId?: string | null;
+  providerData?: Array<{
+    providerId?: string | null;
+    email?: string | null;
+  }>;
+}
+
+type AuthProviderGetter = () => { currentUser: MinimalAuthUser | null } | null;
+
+let authProviderGetter: AuthProviderGetter | null = null;
+
+/**
+ * Registers the Firebase Auth instance lazily from the Admin chunk so candidates
+ * never download firebase/auth on initial page load.
+ */
+export function registerAuthProvider(getter: AuthProviderGetter): void {
+  authProviderGetter = getter;
+}
+
 export function handleFirestoreError(
   error: unknown,
   operationType: OperationType,
   path: string | null,
 ): never {
+  const currentUser = authProviderGetter?.()?.currentUser ?? null;
   const errInfo: FirestoreErrorInfo = {
     error: error instanceof Error ? error.message : String(error),
     authInfo: {
-      userId: auth.currentUser?.uid,
-      email: auth.currentUser?.email,
-      emailVerified: auth.currentUser?.emailVerified,
-      isAnonymous: auth.currentUser?.isAnonymous,
-      tenantId: auth.currentUser?.tenantId,
+      userId: currentUser?.uid,
+      email: currentUser?.email,
+      emailVerified: currentUser?.emailVerified,
+      isAnonymous: currentUser?.isAnonymous,
+      tenantId: currentUser?.tenantId,
       providerInfo:
-        auth.currentUser?.providerData?.map((provider) => ({
+        currentUser?.providerData?.map((provider) => ({
           providerId: provider.providerId,
           email: provider.email,
         })) || [],
